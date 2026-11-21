@@ -2,7 +2,7 @@ import ollama
 import chromadb
 from pypdf import PdfReader
 
-import config
+from finllm import config
 
 
 def read_pdf(path):

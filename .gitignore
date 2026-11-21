@@ -4,3 +4,14 @@ logs/
 __pycache__/
 .DS_Store
 data/finllm.db
+.v2_snapshot.tgz
+.ing.tgz
+.t.tgz
+data/models/
+data/bank_export/
+data/landing/
+.dagster/
+.tmp_dagster_home_*/
+finllm.egg-info/
+.cur.tgz
+.p3.tgz

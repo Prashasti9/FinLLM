@@ -1,12 +1,13 @@
 import json
+from pathlib import Path
 import sys
 import time
 
 import chromadb
 
-import config
-from llm import ask_llm
-from ask import retrieve, build_prompt, SYSTEM_PROMPT, REFUSAL
+from finllm import config
+from finllm.llm import ask_llm
+from finllm.rag.qa import retrieve, build_prompt, SYSTEM_PROMPT, REFUSAL
 
 QUICK = [0, 3, 9, 17, 20]   # Q1, Q4, Q10, Q18, Q21: a fast check for everyday changes
 
@@ -15,7 +16,7 @@ def main():
     quick = "--quick" in sys.argv
     client = chromadb.PersistentClient(path=str(config.CHROMA_DIR))
     collection = client.get_collection(config.COLLECTION_NAME)
-    cases = json.loads((config.BASE_DIR / "eval_questions.json").read_text())
+    cases = json.loads((Path(__file__).parent / "rag_questions.json").read_text())
     if quick:
         cases = [cases[i] for i in QUICK]
 

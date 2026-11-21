@@ -3,8 +3,8 @@ import sys
 
 import pandas as pd
 
-import config
-from detect import load, add_features, apply_rules, apply_ml
+from finllm import config
+from finllm.detection.detect import load, add_features, apply_rules, apply_ml
 
 DATA_DIR = config.BASE_DIR / "data" / "transactions"
 SEEDS = [1, 2, 3, 4, 5]   # datasets never used while tuning (tuning used seed 42)
@@ -37,7 +37,7 @@ def score_current_dataset():
 def main():
     rows = []
     for seed in SEEDS:
-        subprocess.run([sys.executable, "generate_transactions.py", str(seed)], check=True, capture_output=True)
+        subprocess.run([sys.executable, "-m", "finllm.detection.simulate", str(seed)], check=True, capture_output=True, cwd=config.BASE_DIR)
         result = score_current_dataset()
         result["seed"] = seed
         rows.append(result)
@@ -53,8 +53,8 @@ def main():
     print(f"innocent customers flagged: mean {table['innocent_flagged'].mean():.1f}")
 
     # Put back the original dataset (seed 42) so flags and narratives stay consistent
-    subprocess.run([sys.executable, "generate_transactions.py"], check=True, capture_output=True)
-    subprocess.run([sys.executable, "detect.py"], check=True, capture_output=True)
+    subprocess.run([sys.executable, "-m", "finllm.detection.simulate"], check=True, capture_output=True, cwd=config.BASE_DIR)
+    subprocess.run([sys.executable, "-m", "finllm.detection.detect"], check=True, capture_output=True, cwd=config.BASE_DIR)
     print("\nRestored the seed-42 dataset and flags.csv.")
 
 

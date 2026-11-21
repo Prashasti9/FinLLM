@@ -6,10 +6,10 @@ import re
 
 import chromadb
 
-import config
-import db
-from ask import search, keyword_search
-from explain import run_detection
+from finllm import config
+from finllm.storage import db
+from finllm.rag.qa import search, keyword_search
+from finllm.cases.explain import run_detection
 
 # Every topic has a fixed search query and the pages where the FFIEC manual actually covers it,
 # so the linking can be checked automatically. Pages were confirmed by searching the indexed text.
@@ -87,13 +87,24 @@ def find_passages(collection, query):
     return _cache[query]
 
 
-def main():
+def open_collection():
     client = chromadb.PersistentClient(path=str(config.CHROMA_DIR))
-    collection = client.get_collection(config.COLLECTION_NAME)
+    return client.get_collection(config.COLLECTION_NAME)
 
-    df = run_detection()
+
+def build_cases(customer_ids=None, df=None, link_policy=True, collection=None):
+    """Open or refresh a case per flagged customer and link the regulation pages.
+
+    customer_ids: only these customers (the pipeline passes the ones flagged on the new day).
+    Returns (cases touched, new cases, topic checks {topic: [expected page found, cases]}).
+    """
+    df = run_detection() if df is None else df
     flagged = df[df.flagged]
     ranked = flagged.groupby("customer_id")["risk_score"].sum().sort_values(ascending=False)
+    if customer_ids is not None:
+        ranked = ranked[ranked.index.isin(list(customer_ids))]
+    if link_policy and collection is None:
+        collection = open_collection()
 
     con = db.connect()
     new = 0
@@ -108,6 +119,8 @@ def main():
             (case_id, t.txn_id, f"{t.timestamp:%Y-%m-%d %H:%M}", t.type, float(t.amount),
              t.recipient_id, t.country, "; ".join(t.reasons))
             for t in rows.itertuples()])
+        if not link_policy:
+            continue
 
         topics = dict(STANDARD_TOPICS)
         for reason in {r for reasons in rows.reasons for r in reasons}:
@@ -128,7 +141,13 @@ def main():
         db.log(con, case_id, "evidence_linked", detail=f"{len(evidence)} passages, topics: {', '.join(topics)}")
 
     con.commit()
+    con.close()
+    return list(ranked.index), new, topic_checks
 
+
+def main():
+    touched, new, topic_checks = build_cases()
+    con = db.connect()
     print(f"Cases in database: {con.execute('SELECT COUNT(*) FROM review_cases').fetchone()[0]} ({new} new)")
     print("\nPOLICY LINK CHECK (expected page found / cases)")
     all_topics = {**STANDARD_TOPICS, **REASON_TOPICS}

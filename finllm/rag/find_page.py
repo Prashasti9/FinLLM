@@ -2,7 +2,7 @@ import sys
 import logging
 from pypdf import PdfReader
 
-import config
+from finllm import config
 
 logging.getLogger("pypdf").setLevel(logging.ERROR)   # hide the 'wrong pointing object' noise
 

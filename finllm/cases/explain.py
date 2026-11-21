@@ -3,11 +3,11 @@ import sys
 import time
 from collections import Counter
 
-import config
-import db
-from llm import ask_llm
-from detect import load, add_features, apply_rules, apply_ml
-from why import why_bullets
+from finllm import config
+from finllm.storage import db
+from finllm.llm import ask_llm
+from finllm.detection.detect import scored_history
+from finllm.cases.why import why_bullets
 
 DATA_DIR = config.BASE_DIR / "data" / "transactions"
 
@@ -48,10 +48,8 @@ def money(x):
 
 
 def run_detection():
-    df = apply_ml(apply_rules(add_features(load())))
-    df["flagged"] = df["rule_flag"] | df["ml_flag"]
-    df["risk_score"] = 3 * df["n_strong"] + df["n_weak"] + 2 * df["ml_flag"].astype(int)
-    return df
+    """Loaded transactions with features and the flags the detector stored (finllm detect or the pipeline)."""
+    return scored_history()
 
 
 def customer_facts(df, cid):
@@ -117,30 +115,24 @@ def grounding_check(answer, allowed_ids, allowed_amounts):
     return warnings
 
 
-def main():
-    df = run_detection()
+def explain_customers(customers, df=None, verbose=True):
+    """Draft, check and save a narrative for each customer. Returns one score dict per customer."""
+    df = run_detection() if df is None else df
     ranked = df[df.flagged].groupby("customer_id")["risk_score"].sum().sort_values(ascending=False)
-    arg = sys.argv[1] if len(sys.argv) > 1 else None
-    if arg == "--all":
-        customers = list(ranked.index)
-    elif arg:
-        customers = [arg]
-    else:
-        customers = list(ranked.index[:3])
-
+    say = print if verbose else (lambda *a, **k: None)
     report = []
     scores = []
     con = db.connect()
     for cid in customers:
         if cid not in ranked.index:
-            print(f"{cid} has no flagged transactions.")
+            say(f"{cid} has no flagged transactions.")
             continue
         facts, flagged, ids, amounts = customer_facts(df, cid)
         hist = df[df.customer_id == cid]
         baseline = hist[~hist.flagged] if (~hist.flagged).any() else hist
         why_text = "\n".join(f"- {b}" for b in why_bullets(flagged, baseline, baseline.amount.median()))
         facts += "\n\nWHY IT IS UNUSUAL (computed by the system):\n" + why_text
-        print(f"\n{'=' * 70}\n{cid}  (total risk score {ranked[cid]}) - writing summary...\n")
+        say(f"\n{'=' * 70}\n{cid}  (total risk score {ranked[cid]}) - writing summary...\n")
 
         start = time.time()
         answer = ask_llm(facts, system=SYSTEM_PROMPT)
@@ -163,30 +155,45 @@ def main():
         if missing:
             warnings.append(f"missing sections after {attempts} attempts: {missing}")
 
-        scores.append({"attempts": attempts, "warnings": len(warnings),
+        scores.append({"customer_id": cid, "attempts": attempts, "warnings": len(warnings),
                        "complete": not missing, "seconds": time.time() - start})
         case_id = f"CASE-{cid}"
         policy = con.execute("""SELECT topic, source, GROUP_CONCAT(DISTINCT page) AS pages
                                 FROM case_policy_evidence WHERE case_id = ? GROUP BY topic, source""",
                              (case_id,)).fetchall()
         policy_text = "\n".join(f"- {r['topic']}: {r['source']}, page {r['pages']}" for r in policy) \
-            or "- none linked yet (run build_cases.py first)"
+            or "- none linked yet (run finllm build-cases first)"
         output = (f"FLAGGED TRANSACTIONS (system data)\n{flagged_table(flagged)}\n\n"
                   f"WHY IT IS UNUSUAL (computed by the system)\n{why_text}\n\n"
                   f"POLICY REFERENCES (system data)\n{policy_text}\n\n"
                   f"ANALYST NARRATIVE (AI-drafted, verify before use)\n{answer}")
-        print(output)
+        say(output)
         if con.execute("SELECT 1 FROM review_cases WHERE case_id = ?", (case_id,)).fetchone():
             db.save_report(con, case_id, why_text, answer,
                            "passed" if not warnings else "; ".join(warnings), config.LLM_MODEL)
             con.commit()
         else:
-            print(f"  WARN {case_id} not in the database; run build_cases.py first to save this report")
-        print(f"\nCHECKS (attempts: {attempts}):", "passed" if not warnings else "")
+            say(f"  WARN {case_id} not in the database; run finllm build-cases first to save this report")
+        say(f"\nCHECKS (attempts: {attempts}):", "passed" if not warnings else "")
         for w in warnings:
-            print(f"  WARN {w}")
+            say(f"  WARN {w}")
         report.append(f"## {cid} (risk score {ranked[cid]})\n\n{output}\n\n"
                       f"Checks: {'passed' if not warnings else '; '.join(warnings)}\n")
+    con.close()
+    return scores, report
+
+
+def main():
+    df = run_detection()
+    ranked = df[df.flagged].groupby("customer_id")["risk_score"].sum().sort_values(ascending=False)
+    arg = sys.argv[1] if len(sys.argv) > 1 else None
+    if arg == "--all":
+        customers = list(ranked.index)
+    elif arg:
+        customers = [arg]
+    else:
+        customers = list(ranked.index[:3])
+    scores, report = explain_customers(customers, df)
 
     name = {"--all": "all", None: "top3"}.get(arg, arg)
     if len(scores) > 1:

@@ -7,8 +7,8 @@ import ollama
 import chromadb
 from rank_bm25 import BM25Okapi
 
-import config
-from llm import ask_llm
+from finllm import config
+from finllm.llm import ask_llm
 
 REFUSAL = "I cannot determine this from the supplied documents."
 

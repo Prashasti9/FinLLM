@@ -1,14 +1,14 @@
 """Analyst review of cases stored in SQLite.
 
-  python review.py                                   list all cases
-  python review.py CASE-C015                         show one case in full
-  python review.py CASE-C015 escalate "note"         record a decision (escalate, close, needs_info)
-  python review.py --log                             full audit log
+  finllm review                                      list all cases
+  finllm review    CASE-C015                         show one case in full
+  finllm review    CASE-C015 escalate "note"         record a decision (escalate, close, needs_info)
+  finllm review    --log                             full audit log
 """
 import argparse
 import textwrap
 
-import db
+from finllm.storage import db
 
 
 def list_cases(con):
@@ -17,7 +17,7 @@ def list_cases(con):
                (SELECT COUNT(*) FROM case_reports r WHERE r.case_id = c.case_id) AS reports
         FROM review_cases c ORDER BY c.risk_score DESC""").fetchall()
     if not rows:
-        print("No cases yet. Run: python build_cases.py")
+        print("No cases yet. Run: finllm build-cases")
         return
     print(f"{'CASE':<11}{'STATUS':<12}{'RISK':>5}{'FLAGS':>7}  {'FIRST FLAG':<17}REPORT")
     for r in rows:
@@ -30,7 +30,7 @@ def list_cases(con):
 def show_case(con, case_id):
     c = con.execute("SELECT * FROM review_cases WHERE case_id = ?", (case_id,)).fetchone()
     if not c:
-        print(f"{case_id} not found. Run: python review.py   to list cases")
+        print(f"{case_id} not found. Run: finllm review   to list cases")
         return
     print(f"{c['case_id']}  customer {c['customer_id']}  status {c['status'].upper()}  risk score {c['risk_score']}")
     print(f"Flagged between {c['flagged_from']} and {c['flagged_to']}\n")
@@ -47,7 +47,7 @@ def show_case(con, case_id):
         print(f"\nANALYST NARRATIVE (AI-drafted by {rep['model']}, verify before use)\n{rep['narrative']}")
         print(f"Checks: {rep['checks']}")
     else:
-        print(f"\nNo report yet. Run: python explain.py {c['customer_id']}")
+        print(f"\nNo report yet. Run: finllm explain {c['customer_id']}")
 
     print("\nPOLICY EVIDENCE (system data)")
     for e in con.execute("SELECT * FROM case_policy_evidence WHERE case_id = ? ORDER BY topic", (case_id,)):

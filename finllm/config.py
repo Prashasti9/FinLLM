@@ -1,8 +1,8 @@
 from pathlib import Path
 
 # ---------- Folders ----------
-# BASE_DIR = the FinLLM folder, wherever it lives on any computer
-BASE_DIR = Path(__file__).resolve().parent
+# BASE_DIR = the project folder (one level above this package), wherever it lives
+BASE_DIR = Path(__file__).resolve().parent.parent
 POLICY_DIR = BASE_DIR / "data" / "policies"   # where PDFs go
 CHROMA_DIR = BASE_DIR / "chroma_db"            # where the vector database is saved
 LOG_DIR = BASE_DIR / "logs"                    # where Q&A logs are saved

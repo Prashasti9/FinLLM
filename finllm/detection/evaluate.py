@@ -1,5 +1,5 @@
 import pandas as pd
-import config
+from finllm import config
 
 DATA_DIR = config.BASE_DIR / "data" / "transactions"
 

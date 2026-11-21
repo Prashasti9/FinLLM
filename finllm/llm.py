@@ -1,5 +1,5 @@
 import ollama
-import config
+from finllm import config
 
 
 def ask_llm(prompt, system=None, model=None, thinking=False):

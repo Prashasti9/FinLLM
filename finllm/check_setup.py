@@ -5,7 +5,7 @@ import ollama
 import chromadb
 import pypdf
 
-import config
+from finllm import config
 
 
 def ok(message):

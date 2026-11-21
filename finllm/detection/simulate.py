@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 from datetime import datetime, timedelta
 
-import config
+from finllm import config
 
 rng = np.random.default_rng(int(sys.argv[1]) if len(sys.argv) > 1 else 42)          # fixed seed = same data every run
 START = datetime(2026, 6, 1)
@@ -105,7 +105,7 @@ df.insert(0, "txn_id", [f"T{i:05d}" for i in range(1, len(df) + 1)])
 df.to_csv(OUT_DIR / "transactions.csv", index=False)
 
 # Same data in SQLite. The answer key lives in its own table so the detector never reads it.
-import db
+from finllm.storage import db
 out = df.assign(timestamp=df["timestamp"].dt.strftime("%Y-%m-%d %H:%M:%S"))
 db.save_table(out.drop(columns=["pattern"]), "transactions")
 db.save_table(out[["txn_id", "pattern"]], "answer_key")

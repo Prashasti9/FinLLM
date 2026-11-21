@@ -1,9 +1,10 @@
+import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import IsolationForest
 
-import config
-import db
+from finllm import config
+from finllm.storage import db
 
 DATA_DIR = config.BASE_DIR / "data" / "transactions"
 
@@ -81,37 +82,132 @@ def apply_rules(df):
     return df
 
 
-def apply_ml(df):
-    features = pd.DataFrame({
+MODEL_DIR = config.BASE_DIR / "data" / "models"
+MODEL_FILE = MODEL_DIR / "anomaly_model.joblib"
+TRAIN_DAYS = 30            # the anomaly model learns "normal" from the first 30 days only
+ALERT_RATE = 0.001         # alert on scores below the 0.1% least typical training transactions
+FLAG_COLS = ["txn_id", "timestamp", "customer_id", "type", "amount", "recipient_id",
+             "country", "risk_score", "source", "reasons_text", "model_version"]
+
+
+def ml_matrix(df):
+    return pd.DataFrame({
         "log_amount": np.log1p(df["amount"]),
         "log_ratio": np.log(df["amount_ratio"].clip(lower=1e-3)),
         "tx_last_hour": df["tx_last_hour"],
         "days_since_last": df["days_since_last"],
         "night": (df["hour"] < 6).astype(int),
-        "big_out_7d": df["big_out_7d"],      # NEW behavioural feature
+        "big_out_7d": df["big_out_7d"],
     })
-    model = IsolationForest(n_estimators=200, contamination=0.01, random_state=42)
-    df["ml_flag"] = model.fit_predict(features) == -1
+
+
+def train_anomaly_model(df, train_days=TRAIN_DAYS, alert_rate=ALERT_RATE):
+    """Fit the Isolation Forest on the first `train_days` days only and save it with its metadata.
+
+    The alert threshold is set from the training scores: anything less typical than the
+    `alert_rate` least typical training transactions is flagged.
+    """
+    start = df["timestamp"].min().normalize()
+    cutoff = start + pd.Timedelta(days=train_days)
+    train = df[df["timestamp"] < cutoff]
+    model = IsolationForest(n_estimators=200, random_state=42).fit(ml_matrix(train))
+    threshold = float(np.quantile(model.score_samples(ml_matrix(train)), alert_rate))
+    bundle = {"model": model, "threshold": threshold, "alert_rate": alert_rate, "version": f"iforest-{cutoff:%Y%m%d}",
+              "trained_from": f"{start:%Y-%m-%d}", "trained_to": f"{cutoff - pd.Timedelta(days=1):%Y-%m-%d}",
+              "rows": len(train), "train_amounts": train["amount"].to_numpy()}
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    joblib.dump(bundle, MODEL_FILE)
+    return bundle
+
+
+def load_anomaly_model():
+    if MODEL_FILE.exists() and MODEL_FILE.stat().st_size > 0:
+        return joblib.load(MODEL_FILE)
+    return None
+
+
+def apply_ml(df, bundle=None):
+    """Score with a saved model. Without one, fit on all data (the original batch behaviour)."""
+    if bundle is None:
+        model = IsolationForest(n_estimators=200, contamination=0.01, random_state=42)
+        df["ml_flag"] = model.fit_predict(ml_matrix(df)) == -1
+        df["model_version"] = "iforest-batch"
+    else:
+        df["ml_flag"] = bundle["model"].score_samples(ml_matrix(df)) < bundle["threshold"]
+        df["model_version"] = bundle["version"]
     df["reasons"] = [r + ["ML_ANOMALY"] if m else r for r, m in zip(df["reasons"], df["ml_flag"])]
     return df
 
 
-def main():
-    df = apply_ml(apply_rules(add_features(load())))
-
+def finalize(df):
     df["flagged"] = df["rule_flag"] | df["ml_flag"]
     df["source"] = np.select(
         [df["rule_flag"] & df["ml_flag"], df["rule_flag"], df["ml_flag"]],
         ["rules+ml", "rules", "ml"], default="")
     df["risk_score"] = 3 * df["n_strong"] + df["n_weak"] + 2 * df["ml_flag"].astype(int)
     df["reasons_text"] = df["reasons"].apply("; ".join)
+    return df
 
+
+def score(df, bundle):
+    """Rules always; the anomaly model only when a trained one exists."""
+    df = apply_rules(add_features(df))
+    if bundle is None:
+        df["ml_flag"] = False
+        df["model_version"] = "rules-only"
+    else:
+        df = apply_ml(df, bundle)
+    return finalize(df)
+
+
+def _flag_rows(df):
     flags = df[df["flagged"]].sort_values("risk_score", ascending=False)
-    cols = ["txn_id", "timestamp", "customer_id", "type", "amount", "recipient_id",
-            "country", "risk_score", "source", "reasons_text"]
-    flags[cols].to_csv(DATA_DIR / "flags.csv", index=False)
-    db.save_table(flags[cols].assign(timestamp=flags["timestamp"].dt.strftime("%Y-%m-%d %H:%M:%S")), "flags")
+    return flags[FLAG_COLS].assign(timestamp=flags["timestamp"].dt.strftime("%Y-%m-%d %H:%M:%S"))
 
+
+def write_flags_for_days(df, days):
+    """Replace the flags of the given days (idempotent re-runs)."""
+    con = db.connect()
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name='flags'").fetchone():
+        cols = [r[1] for r in con.execute("PRAGMA table_info(flags)")]
+        if "model_version" not in cols:
+            con.execute("DROP TABLE flags")
+        else:
+            con.executemany("DELETE FROM flags WHERE substr(timestamp, 1, 10) = ?", [(d,) for d in days])
+    day_rows = df[df["timestamp"].dt.strftime("%Y-%m-%d").isin(days)]
+    rows = _flag_rows(day_rows)
+    rows.to_sql("flags", con, if_exists="append", index=False)
+    con.commit()
+    con.close()
+    return rows
+
+
+def scored_history():
+    """Every loaded transaction with its features, plus the stored flags (what the pipeline decided)."""
+    df = add_features(load())
+    flags = db.load_table("flags")
+    stored = flags.set_index("txn_id") if flags is not None else pd.DataFrame(
+        columns=["risk_score", "reasons_text", "source"])
+    df["flagged"] = df["txn_id"].isin(stored.index)
+    df["risk_score"] = df["txn_id"].map(stored["risk_score"]).fillna(0).astype(int)
+    df["source"] = df["txn_id"].map(stored["source"]).fillna("")
+    df["reasons"] = df["txn_id"].map(stored["reasons_text"]).fillna("").apply(
+        lambda t: [r for r in t.split("; ") if r])
+    return df
+
+
+def main():
+    """Batch mode: train on the first 30 days, score everything with that model."""
+    raw = load()
+    bundle = train_anomaly_model(add_features(raw.copy()))
+    df = score(raw, bundle)
+    days = sorted(df["timestamp"].dt.strftime("%Y-%m-%d").unique())
+    flags = write_flags_for_days(df, days)
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    flags.drop(columns=["model_version"]).to_csv(DATA_DIR / "flags.csv", index=False)
+
+    print(f"Anomaly model {bundle['version']}: trained on {bundle['rows']} transactions "
+          f"({bundle['trained_from']} to {bundle['trained_to']}), applied to all later days")
     print(f"Transactions analysed: {len(df)}")
     print(f"Flagged:               {len(flags)}  "
           f"(rules only {sum(flags.source == 'rules')}, ML only {sum(flags.source == 'ml')}, "

@@ -1,6 +1,6 @@
 """FinLLM alert review: a Streamlit screen over data/finllm.db.
 
-Run:  streamlit run app.py
+Run:  finllm dashboard
 """
 import time
 
@@ -8,8 +8,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-import config
-import db
+from finllm import config
+from finllm.storage import db
 
 st.set_page_config(page_title="FinLLM alert review", layout="wide")
 
@@ -69,6 +69,8 @@ def load():
                         GROUP BY case_id) x ON r.case_id = x.case_id AND r.created_at = x.m"""),
         "evidence": q("SELECT * FROM case_policy_evidence"),
         "audit": q("SELECT * FROM case_audit_log ORDER BY timestamp"),
+        "metrics": db.load_table("daily_metrics"),
+        "ingestion": db.load_table("ingestion_log"),
     }
     con.close()
     return data
@@ -77,8 +79,7 @@ def load():
 d = load()
 if d["tx"] is None or d["flags"] is None or d["cases"].empty:
     st.title("FinLLM alert review")
-    st.warning("No data yet. Run, in order: python generate_transactions.py, python detect.py, "
-               "python build_cases.py, python explain.py --all")
+    st.warning("No data yet. Run: finllm run-all")
     st.stop()
 
 cases = d["cases"]
@@ -193,7 +194,7 @@ with case_tab:
             st.caption(f"Drafted by {report.iloc[0].model} on this laptop. Automatic checks: "
                        f"{'passed' if ok else report.iloc[0].checks}. Verify against the transactions before relying on it.")
         else:
-            st.info(f"No draft yet. Run: python explain.py {c.customer_id}")
+            st.info(f"No draft yet. Run: finllm explain {c.customer_id}")
 
         st.markdown("#### Flagged transactions")
         st.dataframe(rows[["txn_id", "timestamp", "type", "amount", "recipient_id", "country", "reasons_text"]]
@@ -245,7 +246,7 @@ with case_tab:
 @st.cache_resource
 def qa_tools():
     import chromadb
-    import ask
+    from finllm.rag import qa as ask
     collection = chromadb.PersistentClient(path=str(config.CHROMA_DIR)).get_collection(config.COLLECTION_NAME)
     return ask, collection
 
@@ -259,7 +260,7 @@ with ask_tab:
                     format_func={"careful": f"Careful ({config.QA_MODEL}, thinks first, about a minute)",
                                  "fast": f"Fast ({config.LLM_MODEL}, a few seconds, less reliable)"}.get)
     if st.button("Ask", type="primary") and question.strip():
-        from llm import ask_llm
+        from finllm.llm import ask_llm
         ask, collection = qa_tools()
         start = time.time()
         with st.status("Searching the manual...", expanded=False) as status:
@@ -283,7 +284,7 @@ with ask_tab:
 # ---------- How well it works ----------
 @st.cache_resource
 def expected_pages():
-    from build_cases import STANDARD_TOPICS, REASON_TOPICS
+    from finllm.cases.build import STANDARD_TOPICS, REASON_TOPICS
     return {name: pages for name, (_, pages) in {**STANDARD_TOPICS, **REASON_TOPICS}.items()}
 
 
@@ -314,17 +315,54 @@ with quality_tab:
         fig.update_layout(barmode="stack", legend_traceorder="normal")
         fig.update_xaxes(title="Suspicious transactions")
         st.plotly_chart(style(fig, 300), key="layers")
-        st.caption("The spending spree pattern has no rule written for it. Everything caught there was found by the "
-                   "anomaly model alone.")
+        spree = tx[tx.pattern == "spending_spree"]
+        if len(spree):
+            st.caption(f"The spending spree pattern has no rule written for it, so only the anomaly model can catch it: "
+                       f"{spree.source.notna().sum()} of {len(spree)} caught. The model is trained on the first 30 days "
+                       f"and never sees later data before scoring it.")
 
     st.markdown("#### Policy links and AI drafts")
     exp = expected_pages()
     ev = d["evidence"]
     links = ev.groupby(["case_id", "topic"]).page.apply(set).reset_index()
-    links["ok"] = links.apply(lambda r: bool(exp.get(r.topic, set()) & r.page), axis=1)
+    links["ok"] = [bool(exp.get(t, set()) & pages) for t, pages in zip(links.topic, links.page)]
     reports = d["reports"]
     p1, p2, p3 = st.columns(3)
     p1.metric("Policy links on the expected page", f"{links.ok.sum()}/{len(links)}")
     p2.metric("AI drafts passing automatic checks", f"{(reports.checks == 'passed').sum()}/{len(reports)}")
     p3.metric("Human decisions recorded", int((d["audit"].action == "decision").sum()))
-    st.caption("Regulation Q&A is evaluated separately with python eval.py (24 questions).")
+    st.caption("Regulation Q&A is evaluated separately with: finllm eval-rag (24 questions).")
+
+    m = d["metrics"]
+    if m is not None and len(m):
+        st.markdown("#### Pipeline health")
+        m = m.sort_values("day")
+        log = d["ingestion"]
+        latest = log.sort_values("run_at").groupby("day").tail(1) if log is not None else None
+        h1, h2, h3 = st.columns(3)
+        h1.metric("Days processed", len(m))
+        if latest is not None:
+            h2.metric("Batches rejected", int((latest.passed == 0).sum()),
+                      help="A day is rejected when more than 5% of its rows fail the data contract")
+            h3.metric("Rows quarantined", int(latest.quarantined.sum()))
+        fig = go.Figure()
+        for col, name, color in [("precision_to_date", "Precision so far", "#2E6B57"),
+                                 ("recall_to_date", "Recall so far", "#B7791F")]:
+            if col in m:
+                fig.add_trace(go.Scatter(x=m.day, y=m[col], name=name, mode="lines", line=dict(color=color, width=2)))
+        if "amount_psi" in m:
+            fig.add_trace(go.Bar(x=m.day, y=m.amount_psi, name="Amount drift (PSI)", marker_color="#C9D3CC",
+                                 yaxis="y2"))
+        fig = style(fig, 320)
+        fig.update_layout(yaxis=dict(title="Precision and recall", range=[0, 1.05], tickformat=".0%"),
+                          yaxis2=dict(overlaying="y", side="right", title="Drift (PSI)", showgrid=False,
+                                      range=[0, 1], tickvals=[0, 0.1, 0.25, 0.5, 1]))
+        st.plotly_chart(fig, key="health")
+        st.caption("Precision and recall are graded against the answer key as the days arrive. Drift compares the "
+                   "last 7 days of amounts with the 30-day training window; above 0.25 is a large shift.")
+        if latest is not None:
+            bad = latest[(latest.quarantined > 0) | (latest.passed == 0)]
+            if len(bad):
+                st.dataframe(bad[["day", "received", "loaded", "quarantined"]]
+                             .assign(outcome=bad.passed.map({1: "bad rows quarantined", 0: "whole batch rejected"})),
+                             hide_index=True)

@@ -2,7 +2,7 @@
 import sqlite3
 from datetime import datetime
 
-import config
+from finllm import config
 
 DB_PATH = config.BASE_DIR / "data" / "finllm.db"
 
