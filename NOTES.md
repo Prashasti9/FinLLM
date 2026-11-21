@@ -48,4 +48,6 @@
 - 16 cases built; policy link check 32/32 (SAR thresholds page 1, filing deadline page 12 found for every case).
 - Narratives: 16/16 complete, 15/16 passed checks (C001 cited a non-existent T04400; flagged and stored with the case), ~6s each.
 - Decisions require a note; every action (created, evidence linked, report generated, decision) is in case_audit_log.
-- Known issue: reason-topic passages are not checked automatically, and some are weak (e.g. "activity inconsistent with expected activity" pulls a page 7 passage about funds-transfer review tools). Excerpts show the start of the chunk, not the matching sentence.
+- Fixed same day: rewrote topic queries using phrases confirmed in the indexed text; every topic now has expected pages and is checked (not just thresholds and deadline); added a "legitimate reasons for unusual activity" topic (page 12) for every case; excerpts now show the best-matching sentence with one either side, and weak matches are dropped.
+- Fixed same day: explain.py retries once when the narrative cites an invented transaction ID or amount, naming the only valid IDs.
+

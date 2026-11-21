@@ -24,7 +24,7 @@ Design principle: rules and ML detect, the LLM explains, a human decides.
 
 **Module 3: Case workflow**
 - Stores one review case per flagged customer in SQLite, with its transactions, AI-drafted report and linked regulation passages.
-- Links each case to the relevant FFIEC pages using fixed search queries per alert reason (no LLM), with an automatic check that the SAR threshold and filing-deadline pages are found.
+- Links each case to the relevant FFIEC pages using fixed search queries per alert reason (no LLM), with an automatic check that every topic cites the page where the manual actually covers it.
 - Analysts escalate, close or request more information; every decision needs a note and is written to an audit log.
 
 ## Architecture

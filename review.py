@@ -51,8 +51,8 @@ def show_case(con, case_id):
 
     print("\nPOLICY EVIDENCE (system data)")
     for e in con.execute("SELECT * FROM case_policy_evidence WHERE case_id = ? ORDER BY topic", (case_id,)):
-        excerpt = textwrap.shorten(e["excerpt"], 220, placeholder="...")
-        print(f"- {e['topic']} [{e['source']}, page {e['page']}, {e['method']}]\n    {excerpt}")
+        excerpt = textwrap.fill(e["excerpt"], 100, initial_indent="    ", subsequent_indent="    ")
+        print(f"- {e['topic']} [{e['source']}, page {e['page']}, {e['method']}]\n{excerpt}")
 
     print("\nAUDIT LOG")
     for a in con.execute("SELECT * FROM case_audit_log WHERE case_id = ? ORDER BY timestamp", (case_id,)):

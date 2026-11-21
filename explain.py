@@ -151,6 +151,14 @@ def main():
             attempts = 2
 
         warnings = grounding_check(answer, ids, amounts)
+        if warnings:   # one retry naming the only valid IDs and amounts
+            retry = ask_llm(facts + "\n\nIMPORTANT: refer only to these transaction IDs: "
+                            + ", ".join(sorted(ids)) + ". Copy amounts exactly as written in the facts.",
+                            system=SYSTEM_PROMPT)
+            retry_warnings = grounding_check(retry, ids, amounts)
+            if len(retry_warnings) < len(warnings) and not missing_sections(retry):
+                answer, warnings = retry, retry_warnings
+            attempts += 1
         missing = missing_sections(answer)
         if missing:
             warnings.append(f"missing sections after {attempts} attempts: {missing}")
@@ -187,7 +195,7 @@ def main():
         print(f"Customers:                {n}")
         print(f"Complete (all sections):  {sum(x['complete'] for x in scores)}/{n}")
         print(f"Passed all checks:        {sum(x['warnings'] == 0 for x in scores)}/{n}")
-        print(f"Needed a retry:           {sum(x['attempts'] == 2 for x in scores)}/{n}")
+        print(f"Needed a retry:           {sum(x['attempts'] >= 2 for x in scores)}/{n}")
         print(f"Average time:             {sum(x['seconds'] for x in scores) / n:.0f}s per customer")
     out_file = DATA_DIR / f"explanations_{name}.md"
     out_file.write_text("\n".join(report))
