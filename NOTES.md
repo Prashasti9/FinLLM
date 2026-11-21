@@ -42,3 +42,10 @@
 - 16/16 complete, 15/16 passed automated checks, 0 retries, ~6s per customer.
 - Hand review of 5 (C023 real; C003, C028, C020, C011 false alarms): WHY section exact in 5/5; AI summary/questions accurate in 3/5, neutral in 5/5.
 - Remaining slips are in AI-drafted text (C020 "five-day period"; C011 invented "no prior transactions at that time").
+
+## Case workflow (21 Nov 2026)
+- New: db.py (SQLite case store), build_cases.py (cases + policy linking), review.py (analyst decisions + audit log); explain.py saves reports into cases.
+- 16 cases built; policy link check 32/32 (SAR thresholds page 1, filing deadline page 12 found for every case).
+- Narratives: 16/16 complete, 15/16 passed checks (C001 cited a non-existent T04400; flagged and stored with the case), ~6s each.
+- Decisions require a note; every action (created, evidence linked, report generated, decision) is in case_audit_log.
+- Known issue: reason-topic passages are not checked automatically, and some are weak (e.g. "activity inconsistent with expected activity" pulls a page 7 passage about funds-transfer review tools). Excerpts show the start of the chunk, not the matching sentence.

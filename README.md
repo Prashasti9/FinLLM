@@ -22,6 +22,11 @@ Design principle: rules and ML detect, the LLM explains, a human decides.
 - Flags transactions using rule-based checks with reason codes plus an Isolation Forest anomaly model.
 - Writes a per-customer alert narrative with an LLM. The transaction list and all numbers come from Python; the LLM writes only the narrative, which is checked by code for invented transaction IDs, invented amounts, missing sections and accusatory language.
 
+**Module 3: Case workflow**
+- Stores one review case per flagged customer in SQLite, with its transactions, AI-drafted report and linked regulation passages.
+- Links each case to the relevant FFIEC pages using fixed search queries per alert reason (no LLM), with an automatic check that the SAR threshold and filing-deadline pages are found.
+- Analysts escalate, close or request more information; every decision needs a note and is written to an audit log.
+
 ## Architecture
 
     Module 1
@@ -91,6 +96,9 @@ The detector generalizes to unseen data. ML coverage of the rule-free pattern is
     eval_detect.py             Module 2 evaluation against the answer key
     explain.py                 per-customer alert narratives with checks (--all for every customer)
     why.py                     computes the WHY IT IS UNUSUAL section from reason codes
+    db.py                      SQLite case store: cases, transactions, policy evidence, reports, audit log
+    build_cases.py             turns flags into review cases and links each case to regulation pages
+    review.py                  analyst review: list cases, view a case, record a decision
     multi_seed.py              tests the detector on 5 unseen random datasets
     data/policies/             regulatory PDF
     data/transactions/         generated data, flags and narratives
@@ -123,6 +131,13 @@ Requirements: Python 3.11+, Ollama, about 6 GB of free disk space, 8 GB+ RAM.
     python explain.py C020       # one customer
     python explain.py --all      # every flagged customer, with a scorecard
     python multi_seed.py         # detector robustness on 5 unseen datasets
+
+    # Case workflow
+    python build_cases.py        # one case per flagged customer, with linked policy pages
+    python explain.py --all      # writes each narrative into its case
+    python review.py             # list cases
+    python review.py CASE-C015   # full case: transactions, why, narrative, policy, audit log
+    python review.py CASE-C015 escalate "note" --analyst Prashasti
 
 ## Limitations
 

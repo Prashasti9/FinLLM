@@ -4,6 +4,7 @@ import time
 from collections import Counter
 
 import config
+import db
 from llm import ask_llm
 from detect import load, add_features, apply_rules, apply_ml
 from why import why_bullets
@@ -129,6 +130,7 @@ def main():
 
     report = []
     scores = []
+    con = db.connect()
     for cid in customers:
         if cid not in ranked.index:
             print(f"{cid} has no flagged transactions.")
@@ -155,10 +157,23 @@ def main():
 
         scores.append({"attempts": attempts, "warnings": len(warnings),
                        "complete": not missing, "seconds": time.time() - start})
+        case_id = f"CASE-{cid}"
+        policy = con.execute("""SELECT topic, source, GROUP_CONCAT(DISTINCT page) AS pages
+                                FROM case_policy_evidence WHERE case_id = ? GROUP BY topic, source""",
+                             (case_id,)).fetchall()
+        policy_text = "\n".join(f"- {r['topic']}: {r['source']}, page {r['pages']}" for r in policy) \
+            or "- none linked yet (run build_cases.py first)"
         output = (f"FLAGGED TRANSACTIONS (system data)\n{flagged_table(flagged)}\n\n"
                   f"WHY IT IS UNUSUAL (computed by the system)\n{why_text}\n\n"
+                  f"POLICY REFERENCES (system data)\n{policy_text}\n\n"
                   f"ANALYST NARRATIVE (AI-drafted, verify before use)\n{answer}")
         print(output)
+        if con.execute("SELECT 1 FROM review_cases WHERE case_id = ?", (case_id,)).fetchone():
+            db.save_report(con, case_id, why_text, answer,
+                           "passed" if not warnings else "; ".join(warnings), config.LLM_MODEL)
+            con.commit()
+        else:
+            print(f"  WARN {case_id} not in the database; run build_cases.py first to save this report")
         print(f"\nCHECKS (attempts: {attempts}):", "passed" if not warnings else "")
         for w in warnings:
             print(f"  WARN {w}")

@@ -22,6 +22,12 @@ WHY IT IS UNUSUAL (computed by the system)
 - Up to 4 large outgoing payments (3x usual or more) were made within 7 days.
 - 11 of 13 were rated statistically unusual by the anomaly model.
 
+POLICY REFERENCES (system data)
+- Identification of unusual activity: FFIEC Suspicious Activity Reporting.pdf, page 9
+- Monitoring of funds transfers: FFIEC Suspicious Activity Reporting.pdf, page 7,6
+- SAR filing deadline: FFIEC Suspicious Activity Reporting.pdf, page 12
+- SAR filing thresholds: FFIEC Suspicious Activity Reporting.pdf, page 1
+
 ANALYST NARRATIVE (AI-drafted, verify before use)
 SUMMARY: All 13 flagged transactions occurred before 6am, involved new recipients, and were part of a rapid burst of 5 or more transfers within one hour, with the anomaly model identifying 11 as statistically unusual.  
 
@@ -56,6 +62,12 @@ WHY IT IS UNUSUAL (computed by the system)
 - Up to 3 large outgoing payments (3x usual or more) were made within 7 days.
 - 9 of 11 were rated statistically unusual by the anomaly model.
 
+POLICY REFERENCES (system data)
+- Identification of unusual activity: FFIEC Suspicious Activity Reporting.pdf, page 9
+- Monitoring of funds transfers: FFIEC Suspicious Activity Reporting.pdf, page 7,6
+- SAR filing deadline: FFIEC Suspicious Activity Reporting.pdf, page 12
+- SAR filing thresholds: FFIEC Suspicious Activity Reporting.pdf, page 1
+
 ANALYST NARRATIVE (AI-drafted, verify before use)
 SUMMARY: Eleven transactions to previously unknown recipients occurred between 02:04 and 02:45 on 2026-08-19, all before 6am, with a burst of five or more transactions within one hour, and nine rated statistically unusual by the anomaly model.  
 
@@ -80,6 +92,13 @@ WHY IT IS UNUSUAL (computed by the system)
 - 4 of 4 flagged transactions were at least 10x the usual amount of $205.24 (highest: 47.1x).
 - 4 of 4 were cash deposits between $9,000 and $9,999; 3 of these came with 2 or more such deposits within 7 days.
 - 4 of 4 were rated statistically unusual by the anomaly model.
+
+POLICY REFERENCES (system data)
+- Activity inconsistent with expected customer activity: FFIEC Suspicious Activity Reporting.pdf, page 7,12
+- Currency transactions below the reporting threshold: FFIEC Suspicious Activity Reporting.pdf, page 6
+- Identification of unusual activity: FFIEC Suspicious Activity Reporting.pdf, page 9
+- SAR filing deadline: FFIEC Suspicious Activity Reporting.pdf, page 12
+- SAR filing thresholds: FFIEC Suspicious Activity Reporting.pdf, page 1
 
 ANALYST NARRATIVE (AI-drafted, verify before use)
 SUMMARY: Four flagged transactions occurred between 2026-08-01 and 2026-08-04, each involving a cash deposit between $9,000 and $9,999, at least 10x the customer’s usual transaction amount, and all were rated statistically unusual by the anomaly model.  
@@ -106,6 +125,13 @@ WHY IT IS UNUSUAL (computed by the system)
 - 4 of 4 were cash deposits between $9,000 and $9,999; 3 of these came with 2 or more such deposits within 7 days.
 - 4 of 4 were rated statistically unusual by the anomaly model.
 
+POLICY REFERENCES (system data)
+- Activity inconsistent with expected customer activity: FFIEC Suspicious Activity Reporting.pdf, page 7,12
+- Currency transactions below the reporting threshold: FFIEC Suspicious Activity Reporting.pdf, page 6
+- Identification of unusual activity: FFIEC Suspicious Activity Reporting.pdf, page 9
+- SAR filing deadline: FFIEC Suspicious Activity Reporting.pdf, page 12
+- SAR filing thresholds: FFIEC Suspicious Activity Reporting.pdf, page 1
+
 ANALYST NARRATIVE (AI-drafted, verify before use)
 SUMMARY: Four cash deposits to self between 2026-08-03 and 2026-08-06 were each at least 10x the customer’s usual transaction amount, with three involving repeated deposits within 7 days, and all were rated statistically unusual by the anomaly model.  
 
@@ -131,6 +157,13 @@ WHY IT IS UNUSUAL (computed by the system)
 - 4 of 4 were cash deposits between $9,000 and $9,999; 3 of these came with 2 or more such deposits within 7 days.
 - 4 of 4 were rated statistically unusual by the anomaly model.
 
+POLICY REFERENCES (system data)
+- Activity inconsistent with expected customer activity: FFIEC Suspicious Activity Reporting.pdf, page 7,12
+- Currency transactions below the reporting threshold: FFIEC Suspicious Activity Reporting.pdf, page 6
+- Identification of unusual activity: FFIEC Suspicious Activity Reporting.pdf, page 9
+- SAR filing deadline: FFIEC Suspicious Activity Reporting.pdf, page 12
+- SAR filing thresholds: FFIEC Suspicious Activity Reporting.pdf, page 1
+
 ANALYST NARRATIVE (AI-drafted, verify before use)
 SUMMARY: Four cash deposits to self between 2026-08-19 and 2026-08-22 were each at least 10x the customer’s usual transaction amount, all within the $9,000 to $9,999 range, with three involving repeated deposits within 7 days, and all were rated statistically unusual by the anomaly model.  
 
@@ -155,6 +188,13 @@ WHY IT IS UNUSUAL (computed by the system)
 - 1 of 2 came after a gap of 79 days with no activity.
 - 2 of 2 were rated statistically unusual by the anomaly model.
 
+POLICY REFERENCES (system data)
+- Activity inconsistent with expected customer activity: FFIEC Suspicious Activity Reporting.pdf, page 7,12
+- Identification of unusual activity: FFIEC Suspicious Activity Reporting.pdf, page 9
+- Monitoring of funds transfers: FFIEC Suspicious Activity Reporting.pdf, page 7,6
+- SAR filing deadline: FFIEC Suspicious Activity Reporting.pdf, page 12
+- SAR filing thresholds: FFIEC Suspicious Activity Reporting.pdf, page 1
+
 ANALYST NARRATIVE (AI-drafted, verify before use)
 SUMMARY: Two large deposits and transfers occurred within a short period in August 2026, with amounts significantly exceeding the customer’s usual transaction size and one involving a new recipient. Both transactions were flagged for being statistically unusual by the anomaly model.
 
@@ -178,6 +218,13 @@ WHY IT IS UNUSUAL (computed by the system)
 - 1 of 2 went to a recipient this customer had never paid before.
 - 1 of 2 came after a gap of 78 days with no activity.
 - 2 of 2 were rated statistically unusual by the anomaly model.
+
+POLICY REFERENCES (system data)
+- Activity inconsistent with expected customer activity: FFIEC Suspicious Activity Reporting.pdf, page 7,12
+- Identification of unusual activity: FFIEC Suspicious Activity Reporting.pdf, page 9
+- Monitoring of funds transfers: FFIEC Suspicious Activity Reporting.pdf, page 7,6
+- SAR filing deadline: FFIEC Suspicious Activity Reporting.pdf, page 12
+- SAR filing thresholds: FFIEC Suspicious Activity Reporting.pdf, page 1
 
 ANALYST NARRATIVE (AI-drafted, verify before use)
 SUMMARY: Two large deposits and transfers occurred within a short period, both significantly exceeding the customer’s usual transaction amount and involving a new recipient. The transactions were flagged for being unusually large, involving a new recipient, and showing a significant gap in activity.  
@@ -207,13 +254,18 @@ WHY IT IS UNUSUAL (computed by the system)
 - Up to 7 large outgoing payments (3x usual or more) were made within 7 days.
 - 8 of 8 were rated statistically unusual by the anomaly model; 8 for that reason alone, at 4.1x to 6.1x the usual amount.
 
+POLICY REFERENCES (system data)
+- Identification of unusual activity: FFIEC Suspicious Activity Reporting.pdf, page 9
+- SAR filing deadline: FFIEC Suspicious Activity Reporting.pdf, page 12
+- SAR filing thresholds: FFIEC Suspicious Activity Reporting.pdf, page 1
+
 ANALYST NARRATIVE (AI-drafted, verify before use)
-SUMMARY: Eight large outgoing payments to US recipients were made between 2026-08-06 and 2026-08-13, each exceeding four times the customer’s usual transaction amount, with all transactions rated as statistically unusual by the anomaly model.  
+SUMMARY: Eight large outgoing payments were made between 2026-08-06 and 2026-08-13, each at 4.1x to 6.1x the customer’s usual transaction amount, with up to seven such payments occurring within a seven-day period. The anomaly model identified all eight transactions as statistically unusual.  
 
 OPEN QUESTIONS FOR THE ANALYST:  
-- What is the nature of the recipient accounts (M944, M876, etc.) and their typical transaction patterns?  
-- Are there any known relationships or business activities linking the customer to these recipients?  
-- Could the pattern of multiple large payments within a short period reflect a legitimate business transaction or a different type of activity?  
+- What is the customer’s typical transaction pattern, and is there a known reason for large payments to US entities?  
+- Are the recipients (M944, M876, etc.) known or verified entities, or are they unverified third parties?  
+- Could the pattern of multiple large payments in a short period reflect a legitimate business activity or a different type of financial behavior?  
 
 Decision: requires analyst review.
 
@@ -229,6 +281,14 @@ WHY IT IS UNUSUAL (computed by the system)
 - 1 of 1 went to a recipient this customer had never paid before.
 - 1 of 1 were sent outside the US (CY).
 - 1 of 1 were rated statistically unusual by the anomaly model.
+
+POLICY REFERENCES (system data)
+- Activity inconsistent with expected customer activity: FFIEC Suspicious Activity Reporting.pdf, page 7,12
+- Identification of unusual activity: FFIEC Suspicious Activity Reporting.pdf, page 9
+- Monitoring of funds transfers: FFIEC Suspicious Activity Reporting.pdf, page 7,6
+- SAR filing deadline: FFIEC Suspicious Activity Reporting.pdf, page 12
+- SAR filing thresholds: FFIEC Suspicious Activity Reporting.pdf, page 1
+- Transfers to foreign jurisdictions: FFIEC Suspicious Activity Reporting.pdf, page 7
 
 ANALYST NARRATIVE (AI-drafted, verify before use)
 SUMMARY: A single transaction (T04400) occurred on 2026-08-14 18:58, transferring $10,583.30 to a new recipient in Cyprus, which is 52.4 times the customer’s usual transaction amount and outside the US. The model identified it as statistically unusual, and it was the only flagged transaction with multiple unusual characteristics.
@@ -253,6 +313,14 @@ WHY IT IS UNUSUAL (computed by the system)
 - 1 of 1 were sent outside the US (PA).
 - 1 of 1 were rated statistically unusual by the anomaly model.
 
+POLICY REFERENCES (system data)
+- Activity inconsistent with expected customer activity: FFIEC Suspicious Activity Reporting.pdf, page 7,12
+- Identification of unusual activity: FFIEC Suspicious Activity Reporting.pdf, page 9
+- Monitoring of funds transfers: FFIEC Suspicious Activity Reporting.pdf, page 7,6
+- SAR filing deadline: FFIEC Suspicious Activity Reporting.pdf, page 12
+- SAR filing thresholds: FFIEC Suspicious Activity Reporting.pdf, page 1
+- Transfers to foreign jurisdictions: FFIEC Suspicious Activity Reporting.pdf, page 7
+
 ANALYST NARRATIVE (AI-drafted, verify before use)
 SUMMARY: A single transaction (T04943) on 2026-08-23 13:33 transferred $18,229.37 to a new recipient in PA, which is 71.3x the customer’s usual transaction amount, sent to an unfamiliar recipient, and outside the US, with the anomaly model identifying it as statistically unusual.
 
@@ -276,6 +344,14 @@ WHY IT IS UNUSUAL (computed by the system)
 - 1 of 1 were sent outside the US (KY).
 - 1 of 1 were rated statistically unusual by the anomaly model.
 
+POLICY REFERENCES (system data)
+- Activity inconsistent with expected customer activity: FFIEC Suspicious Activity Reporting.pdf, page 7,12
+- Identification of unusual activity: FFIEC Suspicious Activity Reporting.pdf, page 9
+- Monitoring of funds transfers: FFIEC Suspicious Activity Reporting.pdf, page 7,6
+- SAR filing deadline: FFIEC Suspicious Activity Reporting.pdf, page 12
+- SAR filing thresholds: FFIEC Suspicious Activity Reporting.pdf, page 1
+- Transfers to foreign jurisdictions: FFIEC Suspicious Activity Reporting.pdf, page 7
+
 ANALYST NARRATIVE (AI-drafted, verify before use)
 SUMMARY: A single transaction (T05167) occurred on 2026-08-26 at 19:30, transferring $3,632.05 to a new recipient in KY, which is 38.8x the customer’s usual transaction amount and outside the US. The transaction was flagged for being unusually large, involving a new recipient, a foreign destination, and a statistically unusual pattern.
 
@@ -296,6 +372,11 @@ FLAGGED TRANSACTIONS (system data)
 
 WHY IT IS UNUSUAL (computed by the system)
 - 2 of 2 were rated statistically unusual by the anomaly model; 2 for that reason alone, at 2.2x to 3.6x the usual amount.
+
+POLICY REFERENCES (system data)
+- Identification of unusual activity: FFIEC Suspicious Activity Reporting.pdf, page 9
+- SAR filing deadline: FFIEC Suspicious Activity Reporting.pdf, page 12
+- SAR filing thresholds: FFIEC Suspicious Activity Reporting.pdf, page 1
 
 ANALYST NARRATIVE (AI-drafted, verify before use)
 SUMMARY: Two deposits to self were flagged during a five-day period in June 2026, each exceeding the usual transaction amount by 2.2x to 3.6x, with no large outgoing transactions in the prior seven days. The model identified both as statistically unusual based on amount and frequency metrics.
@@ -319,6 +400,11 @@ WHY IT IS UNUSUAL (computed by the system)
 - Up to 6 large outgoing payments (3x usual or more) were made within 7 days.
 - 2 of 2 were rated statistically unusual by the anomaly model; 2 for that reason alone, at 6.4x to 7.3x the usual amount.
 
+POLICY REFERENCES (system data)
+- Identification of unusual activity: FFIEC Suspicious Activity Reporting.pdf, page 9
+- SAR filing deadline: FFIEC Suspicious Activity Reporting.pdf, page 12
+- SAR filing thresholds: FFIEC Suspicious Activity Reporting.pdf, page 1
+
 ANALYST NARRATIVE (AI-drafted, verify before use)
 SUMMARY: Two large outgoing payments were made within a 7-day period, each exceeding 6x the customer’s usual transaction amount, with both transactions rated as statistically unusual by the anomaly model.  
 
@@ -337,15 +423,20 @@ FLAGGED TRANSACTIONS (system data)
 - T02469 | 2026-07-12 15:07 | deposit | $796.07 | to SELF | US | ML_ANOMALY
 
 WHY IT IS UNUSUAL (computed by the system)
-- 1 of 1 were rated statistically unusual by the anomaly model; 1 for that reason alone, at 4.9x to 4.9x the usual amount.
+- 1 of 1 were rated statistically unusual by the anomaly model; 1 for that reason alone, at 4.9x the usual amount.
+
+POLICY REFERENCES (system data)
+- Identification of unusual activity: FFIEC Suspicious Activity Reporting.pdf, page 9
+- SAR filing deadline: FFIEC Suspicious Activity Reporting.pdf, page 12
+- SAR filing thresholds: FFIEC Suspicious Activity Reporting.pdf, page 1
 
 ANALYST NARRATIVE (AI-drafted, verify before use)
 SUMMARY: A single deposit of $796.07 was made on 2026-07-12 at 15:07, which is 4.9x the customer’s usual transaction amount and was flagged solely due to ML_ANOMALY.  
 
 OPEN QUESTIONS FOR THE ANALYST:  
-- Why was the transaction amount 4.9x the customer’s usual amount?  
-- What is the context of the deposit to self on 2026-07-12?  
-- Is there a pattern of similar transactions in the future or in other accounts?  
+- Why was the transaction amount 4.9x the customer’s usual amount of $180.93?  
+- What is the context of this deposit to self, and is it consistent with known customer behavior?  
+- Is there a pattern of similar large deposits occurring at this time or in this period?  
 
 Decision: requires analyst review.
 
@@ -357,15 +448,20 @@ FLAGGED TRANSACTIONS (system data)
 - T04738 | 2026-08-20 09:52 | deposit | $2,200.87 | to SELF | US | ML_ANOMALY
 
 WHY IT IS UNUSUAL (computed by the system)
-- 1 of 1 were rated statistically unusual by the anomaly model; 1 for that reason alone, at 3.3x to 3.3x the usual amount.
+- 1 of 1 were rated statistically unusual by the anomaly model; 1 for that reason alone, at 3.3x the usual amount.
+
+POLICY REFERENCES (system data)
+- Identification of unusual activity: FFIEC Suspicious Activity Reporting.pdf, page 9
+- SAR filing deadline: FFIEC Suspicious Activity Reporting.pdf, page 12
+- SAR filing thresholds: FFIEC Suspicious Activity Reporting.pdf, page 1
 
 ANALYST NARRATIVE (AI-drafted, verify before use)
-SUMMARY: A single deposit of $2,200.87 was made on 2026-08-20 at 09:52, which is 3.3x the customer’s usual transaction amount and the only flagged transaction. The model identified it as statistically unusual due to its size relative to the median transaction.  
+SUMMARY: A single deposit of $2,200.87 was made on 2026-08-20 at 09:52, which is 3.3x the customer’s usual transaction amount and the only flagged transaction. The model identified this as statistically unusual based on amount deviation.  
 
 OPEN QUESTIONS FOR THE ANALYST:  
-- What is the context for this deposit? Is it a one-time transaction or part of a pattern?  
-- Are there any other transactions or activities from the customer that may explain this deposit?  
-- Why was this transaction made at 09:52, a time when no prior transactions occurred and no large outgoing transactions were recorded in the last seven days?  
+- Why was this transaction made at 09:52, a time when the customer has no prior activity?  
+- What is the context of the deposit to self, and is there a known reason for such a large deposit?  
+- Is there any pattern in the customer’s behavior that might explain this single high-value transaction?  
 
 Decision: requires analyst review.
 
@@ -377,15 +473,20 @@ FLAGGED TRANSACTIONS (system data)
 - T01751 | 2026-07-01 08:44 | payment | $43.53 | to M653 | US | ML_ANOMALY
 
 WHY IT IS UNUSUAL (computed by the system)
-- 1 of 1 were rated statistically unusual by the anomaly model; 1 for that reason alone, at 0.3x to 0.3x the usual amount.
+- 1 of 1 were rated statistically unusual by the anomaly model; 1 for that reason alone, at 0.3x the usual amount.
+
+POLICY REFERENCES (system data)
+- Identification of unusual activity: FFIEC Suspicious Activity Reporting.pdf, page 9
+- SAR filing deadline: FFIEC Suspicious Activity Reporting.pdf, page 12
+- SAR filing thresholds: FFIEC Suspicious Activity Reporting.pdf, page 1
 
 ANALYST NARRATIVE (AI-drafted, verify before use)
-SUMMARY: A single transaction (T01751) occurred at 08:44 on 2026-07-01, amounting to $43.53, which is 0.3x the customer’s usual transaction amount of $139.00. The model identified this as statistically unusual based on its deviation from the median transaction size.
+SUMMARY: A single transaction (T01751) occurred on 2026-07-01 at 08:44, amounting to $43.53, which is 0.3x the customer’s usual transaction amount of $139.00. The model identified this as statistically unusual based on its deviation from the median transaction size.
 
 OPEN QUESTIONS FOR THE ANALYST:
 - Why was the transaction amount reduced to 0.3x the usual amount, and is this consistent with the customer’s behavior?
 - What is the context of the payment to M653, and is there a known relationship or purpose for this recipient?
-- Is the timing of the transaction (08:44) consistent with the customer’s typical activity patterns?
+- Is the flagged transaction part of a broader pattern, or is it an isolated event given the customer’s history of 118 transactions all in the US with no prior activity before 6am?
 
 Decision: requires analyst review.
 
