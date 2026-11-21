@@ -55,6 +55,8 @@ All results are on a single 17-page document and on synthetic transaction data I
 
 The correct page was retrieved for 20/20 answerable questions with both models. The instruct model is faster but gave two confidently wrong answers that the thinking model got right, so model choice here is a latency versus accuracy trade-off.
 
+FinLLM therefore uses the thinking model for regulation questions and the instruct model for narratives. After the switch (21 Nov 2026), the 5-question quick eval scored 4/4 correct with citations and 1/1 correct refusal, about 62 seconds per question on a laptop. That set includes the automated-alert question the instruct model got wrong and the customer-disclosure question that was previously refused.
+
 **Module 2 detector** (tuned on one dataset, then tested on 5 datasets it never saw)
 
 | Metric | Tuning dataset | 5 unseen datasets (mean +/- std) |
