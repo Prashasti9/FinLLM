@@ -116,7 +116,8 @@ def metrics(day):
         r = log.iloc[0]
         row.update(received=int(r.received), loaded=int(r.loaded), quarantined=int(r.quarantined),
                    batch_passed=bool(r.passed))
-    if tx is not None and flags is not None:
+    if tx is not None:
+        flags = flags if flags is not None else pd.DataFrame(columns=["txn_id", "timestamp"])
         row["flags_today"] = int((flags["timestamp"].str[:10] == day).sum())
         so_far = tx[tx["timestamp"].str[:10] <= day]
         if truth is not None:
@@ -134,18 +135,9 @@ def metrics(day):
         if bundle is not None and len(recent):     # last 7 days vs the training window
             row["amount_psi"] = round(psi(bundle["train_amounts"], recent["amount"].to_numpy()), 3)
             row["model_version"] = bundle["version"]
-    if con.execute("SELECT 1 FROM sqlite_master WHERE name='review_cases'").fetchone():
-        row["open_cases"] = con.execute(
-            "SELECT COUNT(*) FROM review_cases WHERE status IN ('open', 'needs_info')").fetchone()[0]
-    if con.execute("SELECT 1 FROM sqlite_master WHERE name='daily_metrics'").fetchone():
-        con.execute("DELETE FROM daily_metrics WHERE day = ?", (day,))
-    frame = pd.DataFrame([row])
-    if con.execute("SELECT 1 FROM sqlite_master WHERE name='daily_metrics'").fetchone():
-        cols = [c[1] for c in con.execute("PRAGMA table_info(daily_metrics)")]
-        if set(frame.columns) - set(cols):          # new column appeared (e.g. drift after training)
-            frame = pd.concat([pd.read_sql("SELECT * FROM daily_metrics", con), frame], ignore_index=True)
-            con.execute("DROP TABLE daily_metrics")
-    frame.to_sql("daily_metrics", con, if_exists="append", index=False)
+    row["open_cases"] = con.execute(
+        "SELECT COUNT(*) FROM review_cases WHERE status IN ('open', 'needs_info')").fetchone()[0]
+    db.insert_df(con, "daily_metrics", pd.DataFrame([row]), replace=True)   # one row per day, re-runs replace it
     con.commit()
     con.close()
     return row

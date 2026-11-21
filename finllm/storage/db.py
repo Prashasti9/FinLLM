@@ -6,7 +6,72 @@ from finllm import config
 
 DB_PATH = config.BASE_DIR / "data" / "finllm.db"
 
-SCHEMA = """
+SCHEMA_VERSION = 2   # 1 = data tables created by pandas (no keys); 2 = every table defined here
+
+DATA_SCHEMA = """
+-- ---------- warehouse: raw data, quality and detection ----------
+CREATE TABLE IF NOT EXISTS transactions (
+    txn_id       TEXT PRIMARY KEY,              -- a transaction can be loaded only once
+    timestamp    TEXT NOT NULL,                 -- ISO text 'YYYY-MM-DD HH:MM:SS' (SQLite has no date type)
+    customer_id  TEXT NOT NULL,
+    type         TEXT NOT NULL CHECK (type IN ('payment', 'transfer', 'deposit', 'withdrawal')),
+    amount       REAL NOT NULL CHECK (amount > 0),
+    recipient_id TEXT NOT NULL,
+    channel      TEXT,
+    country      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_transactions_customer_time ON transactions (customer_id, timestamp);
+CREATE INDEX IF NOT EXISTS idx_transactions_day ON transactions (substr(timestamp, 1, 10));
+
+CREATE TABLE IF NOT EXISTS answer_key (       -- simulator truth, used only for evaluation
+    txn_id  TEXT PRIMARY KEY,
+    pattern TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS quarantine (       -- rows that failed the data contract, kept as received
+    txn_id TEXT, timestamp TEXT, customer_id TEXT, type TEXT, amount TEXT,
+    recipient_id TEXT, channel TEXT, country TEXT,
+    batch_day TEXT NOT NULL,
+    reason    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_quarantine_day ON quarantine (batch_day);
+
+CREATE TABLE IF NOT EXISTS ingestion_log (    -- one row per load attempt of a daily file
+    day         TEXT NOT NULL,
+    received    INTEGER NOT NULL,
+    loaded      INTEGER NOT NULL,
+    quarantined INTEGER NOT NULL,
+    bad_share   REAL NOT NULL,
+    passed      INTEGER NOT NULL,
+    run_at      TEXT NOT NULL,
+    PRIMARY KEY (day, run_at)
+);
+
+CREATE TABLE IF NOT EXISTS flags (            -- detector output, one row per flagged transaction
+    txn_id        TEXT PRIMARY KEY,
+    timestamp     TEXT NOT NULL,
+    customer_id   TEXT NOT NULL,
+    type          TEXT, amount REAL, recipient_id TEXT, country TEXT,
+    risk_score    INTEGER NOT NULL,
+    source        TEXT NOT NULL,                -- which layers flagged it, e.g. rules+model
+    reasons_text  TEXT NOT NULL,
+    model_version TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_flags_customer ON flags (customer_id);
+CREATE INDEX IF NOT EXISTS idx_flags_day ON flags (substr(timestamp, 1, 10));
+
+CREATE TABLE IF NOT EXISTS daily_metrics (    -- one row per processed day
+    day               TEXT PRIMARY KEY,
+    received          INTEGER, loaded INTEGER, quarantined INTEGER, batch_passed INTEGER,
+    flags_today       INTEGER, open_cases INTEGER,
+    precision_to_date REAL, recall_to_date REAL,
+    amount_psi        REAL,                     -- drift of the last 7 days vs the training window
+    model_version     TEXT
+);
+"""
+
+SCHEMA = DATA_SCHEMA + """
+-- ---------- case workflow ----------
 CREATE TABLE IF NOT EXISTS review_cases (
     case_id      TEXT PRIMARY KEY,          -- e.g. CASE-C015, one per flagged customer
     customer_id  TEXT NOT NULL,
@@ -48,19 +113,93 @@ CREATE TABLE IF NOT EXISTS case_audit_log (
     detail    TEXT,
     timestamp TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_evidence_case ON case_policy_evidence (case_id);
+CREATE INDEX IF NOT EXISTS idx_reports_case ON case_reports (case_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_case ON case_audit_log (case_id, timestamp);
 """
+DATA_TABLES = ["transactions", "answer_key", "quarantine", "ingestion_log", "flags", "daily_metrics"]
 
 
 def now():
     return datetime.now().isoformat(timespec="milliseconds")   # fine enough to order a report after its case update
 
 
+def _migrate(con):
+    """Version 1 to 2: rebuild tables that pandas created without keys, keeping their rows.
+
+    Each old table is renamed, the new table is created, rows are copied (duplicates by key are
+    dropped and counted), and the old table is removed, all in one transaction.
+    """
+    report = {}
+    con.execute("BEGIN")
+    try:
+        for table in DATA_TABLES:
+            if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                continue
+            con.execute(f"ALTER TABLE {table} RENAME TO {table}_v1")
+        for statement in DATA_SCHEMA.split(";"):
+            if statement.strip():
+                con.execute(statement)
+        for table in DATA_TABLES:
+            if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                               (f"{table}_v1",)).fetchone():
+                continue
+            new_cols = [r[1] for r in con.execute(f"PRAGMA table_info({table})")]
+            old_cols = [r[1] for r in con.execute(f"PRAGMA table_info({table}_v1)")]
+            cols = ", ".join(f'"{c}"' for c in new_cols if c in old_cols)
+            before = con.execute(f"SELECT COUNT(*) FROM {table}_v1").fetchone()[0]
+            con.execute(f"INSERT OR IGNORE INTO {table} ({cols}) SELECT {cols} FROM {table}_v1")
+            after = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            con.execute(f"DROP TABLE {table}_v1")
+            report[table] = (before, after)
+        con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        con.execute("COMMIT")
+    except Exception:
+        con.execute("ROLLBACK")
+        raise
+    return report
+
+
 def connect():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(DB_PATH)
     con.row_factory = sqlite3.Row
+    if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+        con.isolation_level = None                  # manual transaction for the migration
+        report = _migrate(con)
+        con.isolation_level = ""
+        for table, (before, after) in report.items():
+            note = f", {before - after} duplicate rows dropped" if before != after else ""
+            print(f"Schema upgrade: {table} rebuilt with its defined schema ({after} rows kept{note})")
     con.executescript(SCHEMA)
     return con
+
+
+def _value(v):
+    """Plain Python values for sqlite3 (no numpy scalars, NaN becomes NULL)."""
+    import pandas as pd
+    if v is None or (not isinstance(v, (str, bytes)) and pd.isna(v)):
+        return None
+    return v.item() if hasattr(v, "item") else v
+
+
+def insert_df(con, table, df, replace=False, strict=True):
+    """Insert a DataFrame into a defined table. Keys and constraints are enforced by SQLite.
+
+    strict: an unknown column is an error (catches schema drift); quarantine uses strict=False
+    because it stores whatever the bank sent.
+    """
+    cols = [r[1] for r in con.execute(f"PRAGMA table_info({table})")]
+    unknown = [c for c in df.columns if c not in cols]
+    if unknown and strict:
+        raise ValueError(f"{table} has no column(s) {unknown}")
+    use = [c for c in df.columns if c in cols]
+    if not use or df.empty:
+        return 0
+    verb = "INSERT OR REPLACE" if replace else "INSERT"
+    sql = f"{verb} INTO {table} ({', '.join(use)}) VALUES ({', '.join('?' * len(use))})"
+    con.executemany(sql, [tuple(_value(v) for v in row) for row in df[use].itertuples(index=False)])
+    return len(df)
 
 
 def log(con, case_id, action, actor="system", detail=""):
@@ -111,18 +250,31 @@ def decide(con, case_id, decision, analyst, note):
 
 
 def save_table(df, table):
-    """Replace a whole table with a pandas DataFrame (used for transactions, answer key and flags)."""
+    """Replace all rows of a defined table (the table and its keys stay)."""
     con = connect()
-    df.to_sql(table, con, if_exists="replace", index=False)
+    try:
+        con.execute(f"DELETE FROM {table}")
+        insert_df(con, table, df)
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
+def clear_tables(tables):
+    con = connect()
+    for table in tables:
+        con.execute(f"DELETE FROM {table}")
     con.commit()
     con.close()
 
 
 def load_table(table, parse_dates=None):
-    """Read a whole table into pandas, or None if it does not exist yet."""
+    """Read a whole table into pandas, or None if it has no rows yet."""
     import pandas as pd
     con = connect()
-    exists = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
-    df = pd.read_sql(f"SELECT * FROM {table}", con, parse_dates=parse_dates) if exists else None
+    df = pd.read_sql(f"SELECT * FROM {table}", con, parse_dates=parse_dates)
     con.close()
-    return df
+    return df if len(df) else None

@@ -73,12 +73,9 @@ def export(bad_days=0, seed=7):
             batch = corrupt(batch, rng, severe=(day == min(corrupt_days)))
         batch.to_csv(day_file(day, EXPORT_DIR), index=False)
 
-    con = db.connect()                                       # start the warehouse empty
-    for table in ["transactions", "flags", "ingestion_log", "quarantine", "daily_metrics",
-                  "review_cases", "case_transactions", "case_policy_evidence", "case_reports", "case_audit_log"]:
-        con.execute(f"DROP TABLE IF EXISTS {table}")
-    con.commit()
-    con.close()
+    db.clear_tables(["transactions", "flags", "ingestion_log", "quarantine", "daily_metrics",   # start empty;
+                     "review_cases", "case_transactions", "case_policy_evidence", "case_reports",   # tables and
+                     "case_audit_log"])                                                             # keys stay
     model = config.BASE_DIR / "data" / "models" / "anomaly_model.joblib"
     if model.exists():
         model.write_bytes(b"")

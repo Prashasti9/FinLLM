@@ -1,6 +1,4 @@
 """Load one validated daily batch into the SQLite warehouse. Re-running a day replaces it (idempotent)."""
-from datetime import datetime
-
 import pandas as pd
 
 from finllm.ingestion.landing import available_days, day_file
@@ -13,9 +11,6 @@ class BatchRejected(Exception):
 
 
 def _ids_loaded_on_other_days(con, day):
-    exists = con.execute("SELECT 1 FROM sqlite_master WHERE name='transactions'").fetchone()
-    if not exists:
-        return frozenset()
     rows = con.execute("SELECT txn_id FROM transactions WHERE substr(timestamp, 1, 10) != ?", (day,)).fetchall()
     return frozenset(r[0] for r in rows)
 
@@ -27,21 +22,19 @@ def ingest_day(day):
     if not summary["passed"]:
         summary["loaded"] = 0                            # a rejected batch loads nothing
 
-    for table in ["transactions", "quarantine"]:        # make re-runs of the same day idempotent
-        if con.execute("SELECT 1 FROM sqlite_master WHERE name=?", (table,)).fetchone():
-            col = "batch_day" if table == "quarantine" else "substr(timestamp, 1, 10)"
-            con.execute(f"DELETE FROM {table} WHERE {col} = ?", (day,))
-
-    if len(quarantined):
-        quarantined.astype(str).to_sql("quarantine", con, if_exists="append", index=False)
-    if summary["passed"] and len(good):
-        good.assign(timestamp=good["timestamp"].dt.strftime("%Y-%m-%d %H:%M:%S")).to_sql(
-            "transactions", con, if_exists="append", index=False)
-
-    pd.DataFrame([{**summary, "run_at": datetime.now().isoformat(timespec="seconds")}]).to_sql(
-        "ingestion_log", con, if_exists="append", index=False)
-    con.commit()
-    con.close()
+    try:                                                # one transaction: the day loads fully or not at all
+        con.execute("DELETE FROM transactions WHERE substr(timestamp, 1, 10) = ?", (day,))   # idempotent re-runs
+        con.execute("DELETE FROM quarantine WHERE batch_day = ?", (day,))
+        db.insert_df(con, "quarantine", quarantined.astype(str), strict=False)
+        if summary["passed"]:
+            db.insert_df(con, "transactions", good.assign(timestamp=good["timestamp"].dt.strftime("%Y-%m-%d %H:%M:%S")))
+        db.insert_df(con, "ingestion_log", pd.DataFrame([{**summary, "run_at": db.now()}]))
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
     if not summary["passed"]:
         raise BatchRejected(f"{day}: {summary['quarantined']} of {summary['received']} rows failed checks "
                             f"({summary['bad_share']:.0%} > allowed); batch not loaded")

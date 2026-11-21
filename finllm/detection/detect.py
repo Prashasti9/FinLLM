@@ -186,18 +186,18 @@ def _flag_rows(df):
 
 def write_flags_for_days(df, days):
     """Replace the flags of the given days (idempotent re-runs)."""
-    con = db.connect()
-    if con.execute("SELECT 1 FROM sqlite_master WHERE name='flags'").fetchone():
-        cols = [r[1] for r in con.execute("PRAGMA table_info(flags)")]
-        if "model_version" not in cols:
-            con.execute("DROP TABLE flags")
-        else:
-            con.executemany("DELETE FROM flags WHERE substr(timestamp, 1, 10) = ?", [(d,) for d in days])
     day_rows = df[df["timestamp"].dt.strftime("%Y-%m-%d").isin(days)]
     rows = _flag_rows(day_rows)
-    rows.to_sql("flags", con, if_exists="append", index=False)
-    con.commit()
-    con.close()
+    con = db.connect()
+    try:
+        con.executemany("DELETE FROM flags WHERE substr(timestamp, 1, 10) = ?", [(d,) for d in days])
+        db.insert_df(con, "flags", rows)
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
     return rows
 
 
