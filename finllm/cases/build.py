@@ -49,6 +49,7 @@ REASON_TO_TOPIC = {
     "NEW_RECIPIENT_LARGE": "Funds transfer monitoring",
     "FOREIGN_DESTINATION": "Transfers involving foreign or higher-risk locations",
     "ML_ANOMALY": "Automated identification of unusual activity",
+    "MODEL_HIGH_RISK": "Automated identification of unusual activity",
 }
 
 STOPWORDS = {"that", "with", "from", "this", "than", "have", "been", "were", "their", "which",

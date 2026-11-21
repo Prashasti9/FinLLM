@@ -22,6 +22,7 @@ REASON_TEXT = {
     "FOREIGN_DESTINATION": "sent outside the US",
     "NIGHT_ACTIVITY": "made between midnight and 6am",
     "ML_ANOMALY": "the anomaly model rated this transaction statistically unusual",
+    "MODEL_HIGH_RISK": "the supervised model, trained on labeled past cases, scored this as high risk",
 }
 
 # The flagged-transaction list is printed by Python, so the LLM writes only these sections

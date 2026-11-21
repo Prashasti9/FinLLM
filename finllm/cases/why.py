@@ -39,6 +39,9 @@ def why_bullets(flagged, baseline, usual):
     if flagged.big_out_7d.max() >= 3:
         out.append(f"Up to {int(flagged.big_out_7d.max())} large outgoing payments (3x usual or more) "
                    f"were made within 7 days.")
+    n = count("MODEL_HIGH_RISK")
+    if n:
+        out.append(f"{n} of {total} were scored high risk by the supervised model trained on labeled past cases.")
     n = count("ML_ANOMALY")
     if n:
         ml_only = flagged[[list(r) == ["ML_ANOMALY"] for r in flagged.reasons]]

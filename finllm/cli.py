@@ -16,6 +16,8 @@
     finllm pipeline [--no-ai]       run the full daily pipeline over every delivered day
     finllm stream [--every S]       live mode: deliver one day every S seconds (add --process without Dagster)
     finllm dagster                  open the Dagster UI for the pipeline
+    finllm train [--unseen]         train the supervised model, log to MLflow, promote if better
+    finllm mlflow                   open the MLflow UI (experiments and model registry)
     finllm run-all                  simulate, detect, build cases, explain every case (batch, no pipeline)
     finllm dashboard                open the Streamlit dashboard
 """
@@ -39,6 +41,7 @@ COMMANDS = {
     "explain": "finllm.cases.explain",
     "review": "finllm.cases.review",
     "export": "finllm.ingestion.landing",
+    "train": "finllm.detection.supervised",
     "ingest-days": "finllm.ingestion.load",
     "pipeline": "finllm.pipeline.steps",
     "stream": "finllm.pipeline.stream",
@@ -73,6 +76,10 @@ def main(argv=None):
         env = {**os.environ, "DAGSTER_HOME": str(home)}
         subprocess.run([sys.executable, "-m", "dagster", "dev", "-m", "finllm.pipeline.definitions"] + list(args),
                        cwd=config.BASE_DIR, env=env)
+    elif command == "mlflow":
+        from finllm.detection.supervised import MLFLOW_URI
+        subprocess.run([sys.executable, "-m", "mlflow", "ui", "--backend-store-uri", MLFLOW_URI, "--port", "5000"]
+                       + list(args), cwd=config.BASE_DIR)
     elif command == "dashboard":
         subprocess.run([sys.executable, "-m", "streamlit", "run", str(config.BASE_DIR / "app" / "dashboard.py")],
                        cwd=config.BASE_DIR)

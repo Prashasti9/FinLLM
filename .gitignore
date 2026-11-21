@@ -15,3 +15,6 @@ data/landing/
 finllm.egg-info/
 .cur.tgz
 .p3.tgz
+mlruns/
+data/mlflow.db
+.p4.tgz

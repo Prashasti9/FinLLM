@@ -19,7 +19,7 @@ def load():
     if df is None:
         df = pd.read_csv(DATA_DIR / "transactions.csv", parse_dates=["timestamp"])
     df = df.drop(columns=["pattern"], errors="ignore")    # the answer key - never used for detection
-    return df.sort_values("timestamp").reset_index(drop=True)
+    return df.sort_values(["timestamp", "txn_id"]).reset_index(drop=True)
 
 
 def count_in_window(times, window):
@@ -86,6 +86,7 @@ MODEL_DIR = config.BASE_DIR / "data" / "models"
 MODEL_FILE = MODEL_DIR / "anomaly_model.joblib"
 TRAIN_DAYS = 30            # the anomaly model learns "normal" from the first 30 days only
 ALERT_RATE = 0.001         # alert on scores below the 0.1% least typical training transactions
+RAW_COLS = ["txn_id", "timestamp", "customer_id", "type", "amount", "recipient_id", "channel", "country"]
 FLAG_COLS = ["txn_id", "timestamp", "customer_id", "type", "amount", "recipient_id",
              "country", "risk_score", "source", "reasons_text", "model_version"]
 
@@ -140,23 +141,41 @@ def apply_ml(df, bundle=None):
 
 
 def finalize(df):
-    df["flagged"] = df["rule_flag"] | df["ml_flag"]
-    df["source"] = np.select(
-        [df["rule_flag"] & df["ml_flag"], df["rule_flag"], df["ml_flag"]],
-        ["rules+ml", "rules", "ml"], default="")
-    df["risk_score"] = 3 * df["n_strong"] + df["n_weak"] + 2 * df["ml_flag"].astype(int)
+    if "model_flag" not in df:
+        df["model_flag"] = False
+    df["flagged"] = df["rule_flag"] | df["ml_flag"] | df["model_flag"]
+    parts = pd.DataFrame({"rules": df["rule_flag"], "anomaly": df["ml_flag"], "model": df["model_flag"]})
+    df["source"] = parts.apply(lambda r: "+".join(k for k, v in r.items() if v), axis=1)
+    df["risk_score"] = (3 * df["n_strong"] + df["n_weak"] + 2 * df["ml_flag"].astype(int)
+                        + 3 * df["model_flag"].astype(int))
     df["reasons_text"] = df["reasons"].apply("; ".join)
     return df
 
 
-def score(df, bundle):
-    """Rules always; the anomaly model only when a trained one exists."""
+def apply_classifier(df, classifier):
+    """Supervised model from the MLflow registry: (model, threshold) or None."""
+    if classifier is None:
+        df["model_flag"] = False
+        return df
+    from finllm.detection.supervised import features
+    model, threshold, label = classifier
+    _, X = features(df[[c for c in RAW_COLS if c in df]].copy())
+    df["model_prob"] = model.predict_proba(X)[:, 1]
+    df["model_flag"] = df["model_prob"] >= threshold
+    df["reasons"] = [r + ["MODEL_HIGH_RISK"] if m else r for r, m in zip(df["reasons"], df["model_flag"])]
+    df["model_version"] = df["model_version"] + " + " + label
+    return df
+
+
+def score(df, bundle, classifier=None):
+    """Rules always; the anomaly model when a trained one exists; the supervised model when registered."""
     df = apply_rules(add_features(df))
     if bundle is None:
         df["ml_flag"] = False
         df["model_version"] = "rules-only"
     else:
         df = apply_ml(df, bundle)
+    df = apply_classifier(df, classifier)
     return finalize(df)
 
 
@@ -200,7 +219,8 @@ def main():
     """Batch mode: train on the first 30 days, score everything with that model."""
     raw = load()
     bundle = train_anomaly_model(add_features(raw.copy()))
-    df = score(raw, bundle)
+    from finllm.detection.supervised import load_champion
+    df = score(raw, bundle, load_champion())
     days = sorted(df["timestamp"].dt.strftime("%Y-%m-%d").unique())
     flags = write_flags_for_days(df, days)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -209,9 +229,8 @@ def main():
     print(f"Anomaly model {bundle['version']}: trained on {bundle['rows']} transactions "
           f"({bundle['trained_from']} to {bundle['trained_to']}), applied to all later days")
     print(f"Transactions analysed: {len(df)}")
-    print(f"Flagged:               {len(flags)}  "
-          f"(rules only {sum(flags.source == 'rules')}, ML only {sum(flags.source == 'ml')}, "
-          f"both {sum(flags.source == 'rules+ml')})")
+    print(f"Flagged:               {len(flags)}  by layer: "
+          + ", ".join(f"{k} {v}" for k, v in flags.source.value_counts().items()))
     print(f"Saved to {DATA_DIR / 'flags.csv'} and the flags table in {db.DB_PATH.name}\n")
     print("Top 10 by risk score:")
     print(flags[["txn_id", "customer_id", "type", "amount", "country",

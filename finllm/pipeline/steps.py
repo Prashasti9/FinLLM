@@ -40,7 +40,8 @@ def score(day, train_days=detect.TRAIN_DAYS):
     if bundle is None and len(days) >= train_days:
         bundle = detect.train_anomaly_model(detect.add_features(raw.copy()), train_days)
         trained_now = True
-    df = detect.score(raw, bundle)
+    from finllm.detection.supervised import load_champion
+    df = detect.score(raw, bundle, load_champion())
     write_days = [d for d in days if d <= day] if trained_now else [day]
     rows = detect.write_flags_for_days(df, write_days)
     on_day = rows[rows["timestamp"].str[:10] == day]

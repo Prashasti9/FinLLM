@@ -306,10 +306,13 @@ with quality_tab:
         d4.metric("False alarms", int(fp))
 
         st.markdown("#### Which layer caught each pattern")
-        by = (tx[susp].assign(caught_by=tx[susp].source.fillna("missed")
-                              .map({"rules": "Rules only", "ml": "ML only", "rules+ml": "Rules and ML", "missed": "Missed"}))
+        names = {"rules": "Rules", "anomaly": "Anomaly", "ml": "Anomaly", "model": "Supervised"}
+        label = lambda s: "Missed" if s == "missed" else " + ".join(names[p] for p in s.split("+"))
+        by = (tx[susp].assign(caught_by=tx[susp].source.fillna("missed").map(label))
               .groupby(["pattern", "caught_by"]).size().reset_index(name="n"))
-        colors = {"Rules and ML": "#2E6B57", "Rules only": "#7FA594", "ML only": "#B7791F", "Missed": "#9B2C2C"}
+        palette = ["#2E6B57", "#7FA594", "#B7791F", "#5B7DB1", "#8A6FB0", "#C9A227", "#4F8A8B"]
+        kinds = sorted(k for k in by.caught_by.unique() if k != "Missed")
+        colors = {k: palette[i % len(palette)] for i, k in enumerate(kinds)} | {"Missed": "#9B2C2C"}
         fig = go.Figure([go.Bar(y=g.pattern.str.replace("_", " "), x=g.n, name=k, orientation="h",
                                 marker_color=colors[k]) for k in colors for g in [by[by.caught_by == k]] if len(g)])
         fig.update_layout(barmode="stack", legend_traceorder="normal")
@@ -317,9 +320,9 @@ with quality_tab:
         st.plotly_chart(style(fig, 300), key="layers")
         spree = tx[tx.pattern == "spending_spree"]
         if len(spree):
-            st.caption(f"The spending spree pattern has no rule written for it, so only the anomaly model can catch it: "
-                       f"{spree.source.notna().sum()} of {len(spree)} caught. The model is trained on the first 30 days "
-                       f"and never sees later data before scoring it.")
+            st.caption(f"The spending spree pattern has no rule written for it, so only the models can catch it: "
+                       f"{spree.source.notna().sum()} of {len(spree)} caught. The anomaly model learns from this "
+                       f"bank's first 30 days; the supervised model learns from other banks' labeled cases.")
 
     st.markdown("#### Policy links and AI drafts")
     exp = expected_pages()

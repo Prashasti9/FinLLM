@@ -42,7 +42,21 @@ def anomaly_model() -> dg.MaterializeResult:
         "alert_rate": dg.MetadataValue.float(bundle["alert_rate"])})
 
 
-@dg.asset(partitions_def=days, deps=[daily_transactions, anomaly_model], group_name="detection",
+@dg.asset(group_name="detection",
+          description="XGBoost trained on labeled history, logged to MLflow; champion promoted if PR-AUC improves.")
+def transaction_classifier() -> dg.MaterializeResult:
+    from finllm.detection import supervised
+    m, b, combined = supervised.train()
+    supervised._champion.clear()
+    return dg.MaterializeResult(metadata={
+        "test_pr_auc": dg.MetadataValue.float(m["pr_auc"]),
+        "test_precision": dg.MetadataValue.float(m["precision"]),
+        "test_recall": dg.MetadataValue.float(m["recall"]),
+        "baseline_recall": dg.MetadataValue.float(b["recall"])})
+
+
+@dg.asset(partitions_def=days, deps=[daily_transactions, anomaly_model, transaction_classifier],
+          group_name="detection",
           description="Rules and the anomaly model score the day; flags are written to SQLite.")
 def scored_transactions(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
     r = steps.score(context.partition_key)
@@ -92,7 +106,8 @@ def landing_file_sensor(context: dg.SensorEvaluationContext):
 
 
 defs = dg.Definitions(
-    assets=[daily_transactions, anomaly_model, scored_transactions, review_cases, case_reports, quality_metrics],
+    assets=[daily_transactions, anomaly_model, transaction_classifier, scored_transactions, review_cases,
+            case_reports, quality_metrics],
     jobs=[daily_pipeline],
     sensors=[landing_file_sensor],
 )
