@@ -79,6 +79,7 @@ def quality_metrics(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
 
 daily_pipeline = dg.define_asset_job(
     "daily_pipeline", partitions_def=days,
+    executor_def=dg.in_process_executor,   # light, ordered steps: one process per run, not one per step
     selection=dg.AssetSelection.assets(daily_transactions, scored_transactions, review_cases,
                                        case_reports, quality_metrics))
 

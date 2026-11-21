@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS case_audit_log (
 
 
 def now():
-    return datetime.now().isoformat(timespec="seconds")
+    return datetime.now().isoformat(timespec="milliseconds")   # fine enough to order a report after its case update
 
 
 def connect():
