@@ -1,10 +1,10 @@
-"""SQLite case store: review cases, their evidence, reports, decisions and an audit log."""
+"""SQLite store: transactions, detector flags, review cases, evidence, reports, decisions and an audit log."""
 import sqlite3
 from datetime import datetime
 
 import config
 
-DB_PATH = config.BASE_DIR / "data" / "cases.db"
+DB_PATH = config.BASE_DIR / "data" / "finllm.db"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS review_cases (
@@ -108,3 +108,21 @@ def decide(con, case_id, decision, analyst, note):
     con.execute("UPDATE review_cases SET status=?, updated_at=? WHERE case_id=?",
                 (DECISIONS[decision], now(), case_id))
     log(con, case_id, "decision", actor=analyst, detail=f"{decision}: {note}")
+
+
+def save_table(df, table):
+    """Replace a whole table with a pandas DataFrame (used for transactions, answer key and flags)."""
+    con = connect()
+    df.to_sql(table, con, if_exists="replace", index=False)
+    con.commit()
+    con.close()
+
+
+def load_table(table, parse_dates=None):
+    """Read a whole table into pandas, or None if it does not exist yet."""
+    import pandas as pd
+    con = connect()
+    exists = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+    df = pd.read_sql(f"SELECT * FROM {table}", con, parse_dates=parse_dates) if exists else None
+    con.close()
+    return df

@@ -4,3 +4,5 @@ pypdf==6.19.0
 rank_bm25
 pandas
 scikit-learn
+streamlit
+plotly

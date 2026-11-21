@@ -120,7 +120,7 @@ def main():
             continue
 
         hits = retrieve(collection, question, show_rewrite=True)
-        answer = ask_llm(build_prompt(question, hits), system=SYSTEM_PROMPT)
+        answer = ask_llm(build_prompt(question, hits), system=SYSTEM_PROMPT, thinking=True)
 
         print("\n--- ANSWER ---")
         print(answer)

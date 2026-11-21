@@ -26,6 +26,9 @@ Design principle: rules and ML detect, the LLM explains, a human decides.
 - Stores one review case per flagged customer in SQLite, with its transactions, AI-drafted report and linked regulation passages.
 - Links each case to the relevant FFIEC pages using fixed search queries per alert reason (no LLM), with an automatic check that every topic cites the page where the manual actually covers it.
 - Analysts escalate, close or request more information; every decision needs a note and is written to an audit log.
+- All transactions, detector flags and the answer key (kept in its own table) are stored in SQLite (data/finllm.db).
+- Model split: regulation answers use the thinking model (qwen3:4b, more accurate, slower); narratives and query rewriting use qwen3:4b-instruct.
+- A Streamlit dashboard (app.py) shows the alert queue with an animated 90-day replay, each case file, regulation Q&A and live quality metrics.
 
 ## Architecture
 
@@ -131,6 +134,9 @@ Requirements: Python 3.11+, Ollama, about 6 GB of free disk space, 8 GB+ RAM.
     python explain.py C020       # one customer
     python explain.py --all      # every flagged customer, with a scorecard
     python multi_seed.py         # detector robustness on 5 unseen datasets
+
+    # Dashboard (alert queue with 90-day replay, case file, regulation Q&A, quality metrics)
+    streamlit run app.py
 
     # Case workflow
     python build_cases.py        # one case per flagged customer, with linked policy pages

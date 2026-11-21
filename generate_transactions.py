@@ -104,6 +104,12 @@ df = pd.DataFrame(rows).sort_values("timestamp").reset_index(drop=True)
 df.insert(0, "txn_id", [f"T{i:05d}" for i in range(1, len(df) + 1)])
 df.to_csv(OUT_DIR / "transactions.csv", index=False)
 
+# Same data in SQLite. The answer key lives in its own table so the detector never reads it.
+import db
+out = df.assign(timestamp=df["timestamp"].dt.strftime("%Y-%m-%d %H:%M:%S"))
+db.save_table(out.drop(columns=["pattern"]), "transactions")
+db.save_table(out[["txn_id", "pattern"]], "answer_key")
+
 print(f"Saved {len(df)} transactions to {OUT_DIR / 'transactions.csv'}")
 print(f"Customers: {df['customer_id'].nunique()}   "
       f"Dates: {df['timestamp'].min():%Y-%m-%d} to {df['timestamp'].max():%Y-%m-%d}\n")

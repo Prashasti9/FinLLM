@@ -3,6 +3,7 @@ import pandas as pd
 from sklearn.ensemble import IsolationForest
 
 import config
+import db
 
 DATA_DIR = config.BASE_DIR / "data" / "transactions"
 
@@ -12,8 +13,11 @@ WEAK = {"NEAR_CTR_THRESHOLD", "NEW_RECIPIENT", "FOREIGN_DESTINATION", "NIGHT_ACT
 
 
 def load():
-    df = pd.read_csv(DATA_DIR / "transactions.csv", parse_dates=["timestamp"])
-    df = df.drop(columns=["pattern"])    # the answer key - the detector must never see it
+    """Transactions from SQLite (no answer key in that table). Falls back to the CSV if needed."""
+    df = db.load_table("transactions", parse_dates=["timestamp"])
+    if df is None:
+        df = pd.read_csv(DATA_DIR / "transactions.csv", parse_dates=["timestamp"])
+    df = df.drop(columns=["pattern"], errors="ignore")    # the answer key - never used for detection
     return df.sort_values("timestamp").reset_index(drop=True)
 
 
@@ -106,12 +110,13 @@ def main():
     cols = ["txn_id", "timestamp", "customer_id", "type", "amount", "recipient_id",
             "country", "risk_score", "source", "reasons_text"]
     flags[cols].to_csv(DATA_DIR / "flags.csv", index=False)
+    db.save_table(flags[cols].assign(timestamp=flags["timestamp"].dt.strftime("%Y-%m-%d %H:%M:%S")), "flags")
 
     print(f"Transactions analysed: {len(df)}")
     print(f"Flagged:               {len(flags)}  "
           f"(rules only {sum(flags.source == 'rules')}, ML only {sum(flags.source == 'ml')}, "
           f"both {sum(flags.source == 'rules+ml')})")
-    print(f"Saved to {DATA_DIR / 'flags.csv'}\n")
+    print(f"Saved to {DATA_DIR / 'flags.csv'} and the flags table in {db.DB_PATH.name}\n")
     print("Top 10 by risk score:")
     print(flags[["txn_id", "customer_id", "type", "amount", "country",
                  "risk_score", "reasons_text"]].head(10).to_string(index=False))

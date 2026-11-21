@@ -51,3 +51,8 @@
 - Fixed same day: rewrote topic queries using phrases confirmed in the indexed text; every topic now has expected pages and is checked (not just thresholds and deadline); added a "legitimate reasons for unusual activity" topic (page 12) for every case; excerpts now show the best-matching sentence with one either side, and weak matches are dropped.
 - Fixed same day: explain.py retries once when the narrative cites an invented transaction ID or amount, naming the only valid IDs.
 
+
+## SQLite, model split, dashboard (21 Nov 2026)
+- data/finllm.db (renamed from cases.db) now also holds transactions, answer_key (separate, never read by the detector) and flags. detect.py reads from SQLite; reproduces the same 58 flags.
+- Model split: llm.ask_llm(thinking=True) uses qwen3:4b with think=True (reasoning returned separately), num_predict 4096, num_ctx 12288; used by ask.py and eval.py. Instruct model for everything else.
+- app.py (Streamlit + Plotly): alert queue with 90-day replay, case file with decision form and audit trail, regulation Q&A (careful or fast model), live quality metrics. Tested headless: no exceptions, decisions without a note refused, saved decisions reach the audit log.

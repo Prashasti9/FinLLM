@@ -28,7 +28,7 @@ def main():
         q = case["question"]
         start = time.time()
         hits = retrieve(collection, q)
-        answer = ask_llm(build_prompt(q, hits), system=SYSTEM_PROMPT)
+        answer = ask_llm(build_prompt(q, hits), system=SYSTEM_PROMPT, thinking=True)
         seconds = time.time() - start
         times.append(seconds)
 
