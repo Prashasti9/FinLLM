@@ -81,7 +81,8 @@ def export(bad_days=0, seed=7, shift_from=None, shift=1.0):
 
     db.clear_tables(["transactions", "flags", "ingestion_log", "quarantine", "daily_metrics",   # start empty;
                      "review_cases", "case_transactions", "case_policy_evidence", "case_reports",   # tables and
-                     "case_audit_log"])                                                             # keys stay
+                     "case_audit_log", "transaction_scores", "transaction_reviews",               # keys stay
+                     "analyst_labels", "model_monitoring"])
     model = config.BASE_DIR / "data" / "models" / "anomaly_model.joblib"
     if model.exists():
         model.write_bytes(b"")

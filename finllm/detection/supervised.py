@@ -222,12 +222,29 @@ def holdout_metrics(model, threshold, X, y, customers):
 
 
 def is_better(challenger, champion):
-    """Promotion rule: higher PR-AUC on the holdout; on a tie (to 3 decimals), fewer false alarms,
-    then higher recall. A challenger must beat the champion, not just match it."""
+    """Holdout rule: higher PR-AUC; on a tie (to 3 decimals), fewer false alarms, then higher recall.
+    A challenger must beat the champion, not just match it."""
     if champion is None:
         return True
     key = lambda m: (round(m["pr_auc"], 3), -m["false_alarms"], round(m["recall"], 3))
     return key(challenger) > key(champion)
+
+
+def history_guard(challenger_flags, champion_flags, labels):
+    """Second rule, on the reviewed period before the holdout:
+    - extra alerts: alerts on transactions not confirmed suspicious must not increase
+      (each one is analyst work, and the holdout cannot see them);
+    - reviewed false alarms: transactions analysts marked normal must not be flagged more often.
+    Returns (passed, details). Flags are boolean arrays over the same transactions; labels is
+    an array of 1 (confirmed), 0 (marked normal) or -1 (not reviewed)."""
+    unconfirmed = labels != 1
+    details = {"alerts_unconfirmed_challenger": int((challenger_flags & unconfirmed).sum()),
+               "alerts_unconfirmed_champion": int((champion_flags & unconfirmed).sum()),
+               "reviewed_normal_flagged_challenger": int((challenger_flags & (labels == 0)).sum()),
+               "reviewed_normal_flagged_champion": int((champion_flags & (labels == 0)).sum())}
+    passed = (details["alerts_unconfirmed_challenger"] <= details["alerts_unconfirmed_champion"]
+              and details["reviewed_normal_flagged_challenger"] <= details["reviewed_normal_flagged_champion"])
+    return passed, details
 
 
 def retrain(params=None, holdout_from=HOLDOUT_FROM, trigger="manual"):
@@ -254,11 +271,22 @@ def retrain(params=None, holdout_from=HOLDOUT_FROM, trigger="manual"):
     challenger = holdout_metrics(model, threshold, X_h, y_h, cust_h)
     champ = load_champion()
     champion = holdout_metrics(champ[0], champ[1], X_h, y_h, cust_h) if champ else None
-    promoted = is_better(challenger, champion)
+    holdout_ok = is_better(challenger, champion)
+
+    past = ~hold                                   # the reviewed period the holdout does not cover
+    label_of = labels.set_index("txn_id")["label"] if len(labels) else pd.Series(dtype=int)
+    past_labels = test_df.loc[past, "txn_id"].map(label_of).fillna(-1).astype(int).to_numpy()
+    ch_flags = model.predict_proba(X_test[past])[:, 1] >= threshold
+    cp_flags = (champ[0].predict_proba(X_test[past])[:, 1] >= champ[1]) if champ else np.zeros(len(ch_flags), bool)
+    history_ok, history = history_guard(ch_flags, cp_flags, past_labels) if champ else (True, {})
+    promoted = holdout_ok and history_ok
+    reason = ("better on the holdout and no new alerts on reviewed history" if promoted else
+              "not better on the holdout" if not holdout_ok else
+              "adds alerts on the reviewed period before the holdout")
 
     client = _mlflow()
     with mlflow.start_run(run_name=f"retrain-{trigger}") as run:
-        mlflow.set_tags({"trigger": trigger, "kind": "retrain"})
+        mlflow.set_tags({"trigger": trigger, "kind": "retrain", "decision": reason})
         mlflow.log_params({**params, "train_seeds": ",".join(map(str, TRAIN_SEEDS)), "valid_seed": VALID_SEED,
                            "feedback_labels": len(X_fb), "feedback_positive": int(y_fb.sum()),
                            "feedback_weight": FEEDBACK_WEIGHT, "holdout_from": holdout_from,
@@ -267,6 +295,8 @@ def retrain(params=None, holdout_from=HOLDOUT_FROM, trigger="manual"):
         if champion:
             mlflow.log_metrics({f"champion_holdout_{k}": v for k, v in champion.items()})
         mlflow.log_metric("promoted", int(promoted))
+        if history:
+            mlflow.log_metrics({f"history_{k}": v for k, v in history.items()})
         info = mlflow.xgboost.log_model(model, name="model", input_example=X_test.head(3),
                                         registered_model_name=MODEL_NAME)
         version = info.registered_model_version
@@ -278,7 +308,7 @@ def retrain(params=None, holdout_from=HOLDOUT_FROM, trigger="manual"):
     _champion.clear()
 
     print(f"MLflow run {run.info.run_id[:8]} ({trigger}): version {version} "
-          f"{'PROMOTED to champion' if promoted else 'kept as challenger'}")
+          f"{'PROMOTED to champion' if promoted else 'kept as challenger'} ({reason})")
     print(f"Analyst labels used: {len(X_fb)} transactions before {holdout_from} "
           f"({int(y_fb.sum())} suspicious, {len(X_fb) - int(y_fb.sum())} false alarm), weight {FEEDBACK_WEIGHT}x")
     print(f"Holdout: this bank from {holdout_from} ({int(hold.sum())} transactions, {int(y_h.sum())} suspicious)\n")
@@ -286,8 +316,14 @@ def retrain(params=None, holdout_from=HOLDOUT_FROM, trigger="manual"):
     for name, m in [(champ[2] if champ else "champion", champion), (f"xgb-v{version}", challenger)]:
         if m:
             print(f"{name:<14}{m['pr_auc']:>8.3f}{m['precision']:>11.0%}{m['recall']:>8.0%}{m['false_alarms']:>14}")
+    if history:
+        print(f"\nReviewed period before {holdout_from}:")
+        print(f"  alerts not confirmed suspicious: champion {history['alerts_unconfirmed_champion']}, "
+              f"new version {history['alerts_unconfirmed_challenger']}")
+        print(f"  transactions analysts marked normal, still flagged: champion "
+              f"{history['reviewed_normal_flagged_champion']}, new version {history['reviewed_normal_flagged_challenger']}")
     return {"version": version, "promoted": promoted, "challenger": challenger, "champion": champion,
-            "feedback_labels": len(X_fb)}
+            "feedback_labels": len(X_fb), "reason": reason, "history": history}
 
 
 def load_champion():

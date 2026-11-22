@@ -91,6 +91,14 @@ CREATE TABLE IF NOT EXISTS analyst_labels (   -- training labels from analyst de
     txn_timestamp TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS transaction_reviews (  -- an analyst's verdict on single transactions in a case
+    txn_id      TEXT PRIMARY KEY,
+    case_id     TEXT NOT NULL,
+    verdict     INTEGER NOT NULL CHECK (verdict IN (0, 1)),   -- 1 supports the report, 0 is normal activity
+    reviewer    TEXT NOT NULL,
+    reviewed_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS model_monitoring ( -- drift of each model feature, last 7 days vs training data
     day     TEXT NOT NULL,
     feature TEXT NOT NULL,

@@ -8,10 +8,12 @@ from finllm.detection import supervised
 from finllm.feedback.labels import build_labels
 
 
-def _case(db, con, case_id, txns):
+def _case(db, con, case_id, txns, reasons="REPEATED_NEAR_CTR_THRESHOLD"):
+    """txns: (txn_id, day) or (txn_id, day, reasons)."""
     db.upsert_case(con, case_id, case_id[-4:], 5, len(txns), "a", "b")
     db.replace_rows(con, "case_transactions", case_id, [
-        (case_id, t, f"2026-08-{d:02d} 10:00", "transfer", 100.0, "X", "US", "NEW_RECIPIENT") for t, d in txns])
+        (case_id, t[0], f"2026-08-{t[1]:02d} 10:00", "deposit", 9500.0, "SELF", "US", t[2] if len(t) > 2 else reasons)
+        for t in txns])
 
 
 def test_decisions_become_labels_and_latest_decision_wins(tmp_db):
@@ -84,3 +86,37 @@ def test_retrain_sensor_fires_after_ten_new_labels(tmp_db):
     assert len(requests) == 1 and requests[0].run_key == "labels-11"
     ctx2 = dg.build_sensor_context(cursor="labels=11,drift=")
     assert list(retrain_sensor(ctx2)) == []                                     # nothing new: no run
+
+
+def test_escalated_case_does_not_label_weak_only_transactions(tmp_db):
+    """The bug found on 2026-11-21: an innocent new-recipient transfer inside a genuine case was labeled
+    suspicious and taught the model to flag similar transfers."""
+    con = tmp_db.connect()
+    _case(tmp_db, con, "CASE-C015", [("T00082", 2, "NEW_RECIPIENT; MODEL_HIGH_RISK"),
+                                     ("T00100", 3, "REPEATED_NEAR_CTR_THRESHOLD; MODEL_HIGH_RISK")])
+    tmp_db.decide(con, "CASE-C015", "escalate", "Prashasti", "structuring")
+    con.commit()
+    counts = build_labels()
+    labels = dict(tmp_db.connect().execute("SELECT txn_id, label FROM analyst_labels").fetchall())
+    assert labels == {"T00100": 1} and counts["left_unlabeled"] == 1
+
+
+def test_transaction_verdicts_override_the_case_rule(tmp_db):
+    con = tmp_db.connect()
+    _case(tmp_db, con, "CASE-C015", [("T00082", 2, "NEW_RECIPIENT"), ("T00100", 3)])
+    con.executemany("INSERT INTO transaction_reviews VALUES (?, ?, ?, ?, ?)",
+                    [("T00082", "CASE-C015", 0, "Prashasti", "t"), ("T00100", "CASE-C015", 1, "Prashasti", "t")])
+    tmp_db.decide(con, "CASE-C015", "escalate", "Prashasti", "structuring")
+    con.commit()
+    build_labels()
+    labels = dict(tmp_db.connect().execute("SELECT txn_id, label FROM analyst_labels").fetchall())
+    assert labels == {"T00082": 0, "T00100": 1}
+
+
+def test_history_guard_rejects_extra_alerts_the_holdout_cannot_see():
+    labels = np.array([1, 0, -1, -1, -1, -1])
+    champion = np.array([True, True, False, False, False, False])
+    noisy = np.array([True, True, True, True, False, False])       # two new alerts on unreviewed activity
+    cleaner = np.array([True, False, False, False, False, False])  # drops the reviewed false alarm
+    assert not supervised.history_guard(noisy, champion, labels)[0]
+    assert supervised.history_guard(cleaner, champion, labels)[0]
