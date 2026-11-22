@@ -1,0 +1,42 @@
+# Start everything:   docker compose up        (Ollama keeps running on the Mac itself)
+# Stop:               docker compose down
+#   API        http://localhost:8000/docs
+#   Dashboard  http://localhost:8501
+#   Dagster    http://localhost:3000
+#   MLflow     http://localhost:5000
+# Ports are bound to 127.0.0.1 only, so nothing is reachable from other machines.
+# Run either these containers or the same commands in Terminal, not both at once (one database file).
+
+x-finllm: &finllm
+  build: .
+  image: finllm:0.2.0
+  working_dir: ${PWD}
+  volumes:
+    - ${PWD}:${PWD}
+  environment:
+    PYTHONPATH: ${PWD}
+    OLLAMA_HOST: http://host.docker.internal:11434     # the Mac's Ollama (GPU); not run inside Docker
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  restart: unless-stopped
+
+services:
+  api:
+    <<: *finllm
+    command: python -m finllm api
+    ports: ["127.0.0.1:8000:8000"]
+
+  dashboard:
+    <<: *finllm
+    command: python -m streamlit run app/dashboard.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
+    ports: ["127.0.0.1:8501:8501"]
+
+  dagster:
+    <<: *finllm
+    command: python -m finllm dagster -h 0.0.0.0 -p 3000
+    ports: ["127.0.0.1:3000:3000"]
+
+  mlflow:
+    <<: *finllm
+    command: python -m finllm mlflow --host 0.0.0.0
+    ports: ["127.0.0.1:5000:5000"]

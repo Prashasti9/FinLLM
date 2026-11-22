@@ -1,0 +1,12 @@
+.venv/
+.git/
+data/
+mlruns/
+chroma_db/
+logs/
+.dagster/
+**/__pycache__/
+*.egg-info/
+*.tgz
+Kartik/
+docs/
