@@ -3,7 +3,7 @@
 #   API        http://localhost:8000/docs
 #   Dashboard  http://localhost:8501
 #   Dagster    http://localhost:3000
-#   MLflow     http://localhost:5000
+#   MLflow     http://localhost:5001   (5001 on the Mac side: macOS AirPlay Receiver uses 5000)
 # Ports are bound to 127.0.0.1 only, so nothing is reachable from other machines.
 # Run either these containers or the same commands in Terminal, not both at once (one database file).
 
@@ -39,4 +39,4 @@ services:
   mlflow:
     <<: *finllm
     command: python -m finllm mlflow --host 0.0.0.0
-    ports: ["127.0.0.1:5000:5000"]
+    ports: ["127.0.0.1:5001:5000"]

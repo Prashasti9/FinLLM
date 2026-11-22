@@ -22,3 +22,5 @@ data/agent_eval/
 data/transactions/
 docs/FinLLM_handoff_for_Claude.*
 requirements.txt
+data/*.db-wal
+data/*.db-shm

@@ -147,7 +147,7 @@ finllm pipeline        # process all 90 days
 finllm dashboard       # http://localhost:8501
 ```
 
-Or start the API, dashboard, Dagster and MLflow together with `docker compose up` (Ollama stays on the host).
+Or start the API, dashboard, Dagster and MLflow together with `docker compose up` (Ollama stays on the host). In Docker, MLflow is at http://localhost:5001, because macOS AirPlay Receiver already uses port 5000.
 
 ## Commands
 
