@@ -18,6 +18,7 @@
     finllm dagster                  open the Dagster UI for the pipeline
     finllm train [--unseen]         train the supervised model, log to MLflow, promote if better
     finllm mlflow                   open the MLflow UI (experiments and model registry)
+    finllm api                      start the web API on http://127.0.0.1:8000 (docs at /docs)
     finllm simulate-reviews         a simulated analyst decides open cases (5% errors), labels rebuilt
     finllm retrain                  retrain with analyst labels; promote only if better on the holdout
     finllm investigate CASE-ID      AI agent investigates a case with read-only tools and writes a memo
@@ -93,6 +94,10 @@ def _main(argv=None):
                        cwd=config.BASE_DIR, env=env)
     elif command == "retrain":
         run_module("finllm.detection.supervised", ["--retrain"] + list(args))
+    elif command == "api":
+        host = os.environ.get("FINLLM_API_HOST", "127.0.0.1")     # Docker sets 0.0.0.0 inside the container
+        subprocess.run([sys.executable, "-m", "uvicorn", "finllm.api.main:app", "--host", host, "--port", "8000"]
+                       + list(args), cwd=config.BASE_DIR)
     elif command == "mlflow":
         from finllm.detection.supervised import MLFLOW_URI
         subprocess.run([sys.executable, "-m", "mlflow", "ui", "--backend-store-uri", MLFLOW_URI, "--port", "5000"]

@@ -1,4 +1,5 @@
 """SQLite store: transactions, detector flags, review cases, evidence, reports, decisions and an audit log."""
+import os
 import sqlite3
 from datetime import datetime
 
@@ -248,8 +249,13 @@ def _migrate(con):
 
 def connect():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(DB_PATH)
+    con = sqlite3.connect(DB_PATH, timeout=10)
     con.row_factory = sqlite3.Row
+    # WAL lets the API, dashboard and pipeline read while one of them writes ("database is locked" otherwise).
+    # Docker Compose sets FINLLM_SQLITE_WAL=0: WAL needs shared memory, which a Mac folder shared into
+    # containers does not reliably provide, so there the classic rollback journal plus a busy timeout is used.
+    con.execute("PRAGMA journal_mode=" + ("WAL" if os.environ.get("FINLLM_SQLITE_WAL", "1") != "0" else "DELETE"))
+    con.execute("PRAGMA busy_timeout=10000")
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version < 2:                                 # migrations run in order, each once
         con.isolation_level = None                  # manual transaction for the migration
