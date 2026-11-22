@@ -19,3 +19,5 @@ mlruns/
 data/mlflow.db
 .p4.tgz
 data/agent_eval/
+data/transactions/
+docs/FinLLM_handoff_for_Claude.*

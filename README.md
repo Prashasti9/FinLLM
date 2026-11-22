@@ -1,167 +1,206 @@
 # FinLLM
 
-A local AI assistant for anti-money-laundering (AML) compliance work. It answers questions from regulatory guidance with page citations, flags unusual transactions using rules and anomaly detection, and writes alert summaries for a human analyst to review.
+[![tests](https://github.com/Prashasti9/FinLLM/actions/workflows/ci.yml/badge.svg?branch=v2)](https://github.com/Prashasti9/FinLLM/actions/workflows/ci.yml)
 
-Everything runs on a laptop. No data is sent to an external AI API.
+An AI assistant for bank compliance analysts who review suspicious-activity alerts. It loads a bank's daily transactions, flags unusual activity with rules and machine learning, opens a case for each flagged customer, investigates the case with a local LLM agent, cites the relevant pages of the FFIEC anti-money-laundering guidance, and leaves the decision to a person. Analyst decisions feed back into the model.
+
+Everything runs on one laptop. No customer data is sent to an outside AI service.
+
+**Design principle: rules and ML detect, the LLM explains, a human decides.**
 
 ## Why
 
-Bank compliance analysts spend much of their time on alert review: working out what a customer did, looking up what the regulations require, and writing up the case. This project explores how much of that evidence gathering can be automated while keeping every statement traceable to a transaction or a regulation page, and keeping the final decision with a person.
-
-Design principle: rules and ML detect, the LLM explains, a human decides.
+AML analysts spend most of their time gathering evidence: what did the customer do, is it normal for them, what does the regulation say, how were similar cases decided. Then they write it up. This project asks how much of that evidence gathering can be automated while keeping every statement traceable to a transaction or a regulation page, and keeping the decision with a person.
 
 ## What it does
 
-**Module 1: Regulation Q&A**
-- Ingests a regulatory PDF (FFIEC BSA/AML Examination Manual, Suspicious Activity Reporting section) into a local vector database.
-- Answers questions using only retrieved evidence, cites page numbers, and refuses when the document does not cover the question.
-- Logs every question and answer for an audit trail.
-
-**Module 2: Transaction analysis**
-- Generates synthetic bank transactions with planted suspicious patterns (structuring, large foreign transfers, velocity bursts, dormant account reactivation, spending sprees).
-- Flags transactions using rule-based checks with reason codes plus an Isolation Forest anomaly model.
-- Writes a per-customer alert narrative with an LLM. The transaction list and all numbers come from Python; the LLM writes only the narrative, which is checked by code for invented transaction IDs, invented amounts, missing sections and accusatory language.
-
-**Module 3: Case workflow**
-- Stores one review case per flagged customer in SQLite, with its transactions, AI-drafted report and linked regulation passages.
-- Links each case to the relevant FFIEC pages using fixed search queries per alert reason (no LLM), with an automatic check that every topic cites the page where the manual actually covers it.
-- Analysts escalate, close or request more information; every decision needs a note and is written to an audit log.
-- All transactions, detector flags and the answer key (kept in its own table) are stored in SQLite (data/finllm.db).
-- Model split: regulation answers use the thinking model (qwen3:4b, more accurate, slower); narratives and query rewriting use qwen3:4b-instruct.
-- A Streamlit dashboard (app.py) shows the alert queue with an animated 90-day replay, each case file, regulation Q&A and live quality metrics.
+1. **Daily ingestion with a data contract.** Each day's transaction file is validated (types, IDs, amounts, dates, duplicates). Bad rows are quarantined with a reason; a file with more than 5% bad rows is rejected entirely. Loads are idempotent: re-running a day gives the same result.
+2. **Detection in three layers.**
+   - Rules with named reason codes (structuring near the $10,000 reporting threshold, velocity bursts, dormant accounts, large transfers abroad to new recipients).
+   - An Isolation Forest anomaly model, trained only on the first 30 days, for patterns nobody wrote a rule for.
+   - An XGBoost classifier trained on labeled cases, versioned in MLflow, with a champion that the pipeline loads.
+3. **Cases.** One case per flagged customer, with its transactions and the FFIEC pages that apply, found by hybrid search with automatic page checks.
+4. **AI narratives and an investigation agent.** A local Qwen3 model drafts a summary for each case. On demand, an agent investigates a case by calling read-only tools (customer history, peer comparison, regulation search, similar cases, read-only SQL) and writes a memo where every fact cites the tool result it came from. Code checks every memo for invented IDs and amounts.
+5. **Human in the loop.** Analysts escalate, close or ask for more information in the dashboard or the API. Every decision needs a note and goes to an audit log. Decisions become training labels; a retrained model is promoted only if it beats the champion.
+6. **Monitoring.** Precision and recall as days arrive, data quality per day, feature drift against the training data, and a trace of every LLM and tool call.
 
 ## Architecture
 
-    Module 1
-    PDF -> chunks (900 chars, 150 overlap) -> nomic-embed-text -> ChromaDB
-    question -> dense search + query rewrite + BM25 keyword search -> evidence
-             -> Qwen3 4B -> cited answer or refusal -> audit log
+```mermaid
+flowchart TB
+    A[Daily bank file] --> B[Data contract: pandera]
+    B -->|bad rows| Q[(Quarantine)]
+    B --> T[(Transactions: SQLite)]
+    T --> F[Features from each customer's history]
+    F --> R[Rules] & I[Isolation Forest] & X[XGBoost champion]
+    R & I & X --> FL[(Flags)]
+    FL --> C[(Review cases)]
+    P[FFIEC PDF] --> V[(ChromaDB + BM25)] --> C
+    C --> N[Narrative: local LLM]
+    C --> AG[Investigation agent: read-only tools]
+    N & AG --> D[Dashboard and API]
+    D --> DEC[Analyst decision]
+    DEC --> L[(Training labels)]
+    L --> RT[Retrain; promote only if better]
+    RT -.->|new champion| X
+```
 
-    Module 2
-    transactions -> features (per-customer history) -> rules + Isolation Forest
-                 -> flags with reason codes -> fact sheet (Python)
-                 -> Qwen3 4B narrative -> grounding and format checks
+**Orchestration.** Dagster runs the pipeline once per day of data (daily partitions). A sensor starts a run when a new file lands; a second sensor starts retraining when enough new analyst labels arrive or drift persists. **MLflow** tracks every training run, holds the model registry (the pipeline always loads the `@champion` version) and stores the traces of every agent investigation.
+
+## Tech stack
+
+| Layer | Tool | Why |
+|---|---|---|
+| Storage | SQLite, with primary keys, constraints, indexes and versioned migrations | one-file warehouse; the database enforces the rules, not only the code |
+| Data quality | pandera | a data contract checked before anything is loaded |
+| Orchestration | Dagster | daily partitions, lineage, sensors, run history |
+| ML | scikit-learn (Isolation Forest), XGBoost | unsupervised for new patterns, supervised for known ones |
+| Model management | MLflow | experiment tracking, model registry with a champion alias, LLM tracing |
+| LLMs | Ollama with Qwen3 4B (thinking and instruct) and nomic-embed-text | runs locally; customer data never leaves the machine |
+| Retrieval | ChromaDB, BM25, pypdf | hybrid search: meaning plus exact regulatory wording |
+| API | FastAPI | cases, decisions, real-time scoring, investigations, regulation Q&A; docs at `/docs` |
+| UI | Streamlit, Plotly | alert queue, case file, regulation Q&A, quality and drift |
+| Packaging and CI | pyproject, pytest (54 tests), GitHub Actions, Docker Compose | one install command; tests run on every push |
 
 ## Results
 
-All results are on a single 17-page document and on synthetic transaction data I generated. They show that the approach works on this setup, not how it would perform on real bank data.
+All results come from one 17-page regulatory document and synthetic bank data: 50 customers over 90 days with five planted suspicious patterns and an answer key. They show the approach works on this setup, not how it would perform at a real bank.
 
-**Module 1** (24-question eval: 20 answerable, 4 out of scope; answers read by hand)
+**Data quality** (90 daily files, 3 with injected problems)
+
+- 1 file rejected (11 of 57 rows bad, 19%); 4 bad rows quarantined from two otherwise good days; the other 5,284 rows loaded. Re-running any day changes nothing.
+
+**Detection** (all 90 days, transaction level, graded against the answer key)
+
+| Layers | Precision | Recall | Suspicious customers caught |
+|---|---|---|---|
+| Rules + anomaly model (trained on first 30 days only) | 92% | 75% | 11/12 |
+| + XGBoost champion | 89% | 100% | 12/12 |
+| + XGBoost retrained with analyst feedback | 91% | 100% | 12/12 |
+
+- Ranked by risk score, the top 12 of 16 cases are exactly the 12 suspicious customers.
+- **Honest caveat on the 100%.** XGBoost is trained on other banks from the same simulator, so it partly learns how the simulator plants patterns. A harder test leaves one pattern out of training: XGBoost then catches only 3/24 velocity-burst and 0/16 spending-spree transactions it was never shown, while the rules catch all 24 velocity bursts. That is why the three layers stay together.
+- An earlier version fitted the anomaly model on all 90 days and reported 88% recall. Training it on the first 30 days only, as production would, gave the honest 75%.
+
+**Human in the loop**
+
+- First attempt: whole cases were labeled from the analyst's decision. One genuine case contained an innocent $310 transfer to a new recipient, which was labeled suspicious; the retrained model learned to flag small transfers to new recipients and precision dropped from 89% to 86%. The model was rolled back by moving the MLflow alias.
+- Fix: per-transaction verdicts, and a promotion rule that also checks the reviewed history the holdout cannot see. With 3 deliberate reviewer mistakes in the labels, the retrained model raised precision from 89% to 91% and was promoted. The new rule would have rejected the first, harmful model.
+
+**Drift** (population stability index of each model feature, last 7 days against training data)
+
+- Normal data: the largest daily value was 0.19, below the 0.25 alarm level. With amounts doubled from one date, drift crossed 0.25 within 2 days.
+
+**Regulation Q&A** (24 questions: 20 answerable, 4 out of scope; answers read by hand)
 
 | Model | Correct answers | Confident wrong answers | Correct refusals |
 |---|---|---|---|
 | qwen3:4b (thinking) | 19/20 | 0 | 4/4 |
 | qwen3:4b-instruct | 17/20 | 2 | 4/4 |
 
-The correct page was retrieved for 20/20 answerable questions with both models. The instruct model is faster but gave two confidently wrong answers that the thinking model got right, so model choice here is a latency versus accuracy trade-off.
+- The correct page was retrieved for 20/20 answerable questions. Regulation answers use the thinking model; narratives and the agent use the faster instruct model.
+- Every case cites the FFIEC page where the manual covers its alert reason: 85/85 topic links point at the expected pages.
 
-FinLLM therefore uses the thinking model for regulation questions and the instruct model for narratives. After the switch (21 Nov 2026), the 5-question quick eval scored 4/4 correct with citations and 1/1 correct refusal, about 62 seconds per question on a laptop. That set includes the automated-alert question the instruct model got wrong and the customer-disclosure question that was previously refused.
+**Investigation agent** (5 cases: the 3 highest-risk and the 2 lowest-risk, about 30 seconds each)
 
-**Module 2 detector** (tuned on one dataset, then tested on 5 datasets it never saw)
+| Measure | Result |
+|---|---|
+| Memos with no invented IDs or amounts | 5/5 |
+| Suggestion on the 3 genuine cases | 3 escalate, all correct |
+| Suggestion on the 2 innocent cases | 2 needs more information (none wrongly escalated) |
+| LLM judge, grounded / complete / neutral / useful (1 to 5) | 2.6 / 2.6 / 4.8 / 3.0 |
 
-| Metric | Tuning dataset | 5 unseen datasets (mean +/- std) |
-|---|---|---|
-| Precision | 91% | 92% +/- 5% |
-| Recall | 88% | 87% +/- 8% |
-| Suspicious customers caught (via an actual suspicious transaction) | 12/12 | 59/60 |
-| Innocent customers flagged | 4 | 3.4 on average |
-| Spending-spree pattern (no rule covers it), caught by ML only | 59% | 53% +/- 25% |
-
-The detector generalizes to unseen data. ML coverage of the rule-free pattern is real but unstable (15% to 81% across datasets).
-
-**Module 2 narratives** (all 16 flagged customers, qwen3:4b-instruct)
-
-- 16/16 complete, 15/16 passed automated checks, 0 retries, about 6 seconds per customer.
-- The WHY section is computed in Python and was exact in a hand review of 5 narratives. The AI-drafted summary and questions were accurate in 3 of 5 and neutral in 5 of 5.
+- The judge's most common finding is real: the agent sometimes attaches a correct number to the wrong measure, which number-matching checks cannot catch.
+- The judge is the same small model, and its notes include some wrong complaints, so its averages are only indicative. Human scoring against it (`finllm eval-agent --agreement`) is the next step.
 
 ## What I learned
 
-- **Evals catch what spot checks miss.** Adding query rewriting looked like an improvement but dropped the score from 7/8 to 6/8, because results from two different searches were ranked by distance scores that are not comparable. Changing new retrieval methods so they only add evidence, never replace it, fixed this.
-- **Hybrid search was needed for precise regulatory wording.** Dense search missed the page defining "initial detection" and the model answered confidently and wrongly. BM25 keyword search retrieved the right page.
-- **Prompting alone did not stop a small model from inferring.** A stricter "never infer" rule had no effect on the wrong answer. Better retrieval did.
-- **Keyword-based scoring can pass wrong answers.** Two confidently wrong answers passed because they contained the expected word. The eval now also checks for wrong-answer phrases, and key answers are read by hand.
-- **The ML only helped once it had the right features.** On a pattern no rule covers, Isolation Forest caught 0/17 transactions. A 7-day behavioral feature raised this to 5/17, and removing rare yes/no features, which the model was over-isolating, raised it to 10/17 and precision from 72% to 91%.
-- **Unsupervised ML detects unusual, not criminal.** Its remaining false alarms have no rule reason, so the narratives must describe the numbers without implying wrongdoing.
-- **Check exactly which model you are running.** The default qwen3:4b tag was the thinking-only variant. That caused leaked reasoning, slow responses and format failures that looked like prompt problems.
-- **Check the context window.** Ollama defaulted to 4,096 tokens, smaller than some prompts, which silently truncates the system prompt. It is now set to 8,192.
-- **Let code do what code is good at.** The LLM copied transaction details and ran out of output tokens. Python now prints the transaction table and the LLM writes only the narrative.
+*Draft: to be rewritten in my own words.*
+
+- **Evaluations catch what spot checks miss.** Query rewriting looked like an improvement but lowered the retrieval score until new search methods were only allowed to add evidence, never replace it.
+- **Honest splits change the story.** Fitting the anomaly model on all 90 days gave 88% recall; training on the first 30 days only gave 75%. The higher number had quietly used the future.
+- **Human feedback is only as good as its labels.** Case-level labels made the model worse. Per-transaction labels and a promotion check on the history the holdout cannot see made it better.
+- **Tracing finds silent failures.** The LLM judge returned no scores. The traces showed every call stopping at exactly 4,096 output tokens with empty content: the thinking model reasoned until it ran out of room.
+- **Let code do what code is good at.** Python computes every fact; the LLM only writes. Giving the agent precomputed spans and totals stopped it from working out numbers on its own.
+- **Check which model and settings you are actually running.** The default `qwen3:4b` tag was thinking-only, and Ollama's default 4,096-token context silently cut prompts. Both looked like prompt problems.
+- **The database should enforce the rules too.** Tables created by pandas had no keys; the code prevented duplicates, but nothing else did.
+
+## Quick start
+
+Requirements: Python 3.11+, [Ollama](https://ollama.com), about 6 GB of disk, 8 GB+ RAM.
+
+```
+ollama pull qwen3:4b-instruct
+ollama pull qwen3:4b
+ollama pull nomic-embed-text
+
+python -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+finllm check
+
+finllm ingest          # index the FFIEC PDF (once)
+finllm simulate        # synthetic bank with an answer key
+finllm export          # split into 90 daily files, 3 with data problems
+finllm train           # XGBoost, logged and registered in MLflow
+finllm pipeline        # process all 90 days
+finllm dashboard       # http://localhost:8501
+```
+
+Or start the API, dashboard, Dagster and MLflow together with `docker compose up` (Ollama stays on the host).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `finllm pipeline [--no-ai]` | run every delivered day: ingest, score, cases, narratives, metrics |
+| `finllm dagster` | Dagster UI with the daily pipeline, sensors and run history (http://localhost:3000) |
+| `finllm export --hold` then `finllm stream --every 20` | live mode: one day arrives every 20 seconds and the sensor processes it |
+| `finllm train [--unseen]` | train XGBoost; `--unseen` runs the leave-one-pattern-out test |
+| `finllm simulate-reviews --before DATE` | a simulated analyst (5% deliberate errors) reviews earlier cases |
+| `finllm retrain` | retrain with analyst labels; promote only if better |
+| `finllm mlflow` | MLflow UI: runs, model registry, agent traces (http://localhost:5000) |
+| `finllm investigate CASE-C015` | the agent investigates one case and writes a memo |
+| `finllm eval-agent [--quick]` | evaluate the agent: faithfulness, suggestions, LLM judge |
+| `finllm eval-rag [--quick]` | evaluate regulation Q&A |
+| `finllm api` | the API with interactive docs at http://localhost:8000/docs |
+| `finllm ask` | ask the regulation questions in the terminal |
+| `pytest -q` | the 54 tests |
 
 ## Project structure
 
-    config.py                  settings: models, paths, chunk size, top-k
-    check_setup.py             verifies Ollama, models, libraries and data
-    llm.py                     wrapper for the local LLM
-    ingest.py                  PDF -> chunks -> embeddings -> ChromaDB
-    ask.py                     interactive cited Q&A with hybrid retrieval
-    eval.py                    Module 1 evaluation (--quick for 5 key questions)
-    eval_questions.json        24 test questions with expected pages
-    find_page.py               finds which page a phrase appears on
-    generate_transactions.py   synthetic transactions with planted patterns
-    detect.py                  rules + Isolation Forest -> flags.csv
-    eval_detect.py             Module 2 evaluation against the answer key
-    explain.py                 per-customer alert narratives with checks (--all for every customer)
-    why.py                     computes the WHY IT IS UNUSUAL section from reason codes
-    db.py                      SQLite case store: cases, transactions, policy evidence, reports, audit log
-    build_cases.py             turns flags into review cases and links each case to regulation pages
-    review.py                  analyst review: list cases, view a case, record a decision
-    multi_seed.py              tests the detector on 5 unseen random datasets
-    data/policies/             regulatory PDF
-    data/transactions/         generated data, flags and narratives
-
-## Setup
-
-Requirements: Python 3.11+, Ollama, about 6 GB of free disk space, 8 GB+ RAM.
-
-    ollama pull qwen3:4b-instruct
-    ollama pull nomic-embed-text
-
-    python -m venv .venv
-    source .venv/bin/activate        # Windows: .venv\Scripts\activate
-    pip install -r requirements.txt
-    python check_setup.py
-
-## Usage
-
-    # Module 1
-    python ingest.py
-    python ask.py --show-context
-    python eval.py --quick
-    python eval.py
-
-    # Module 2
-    python generate_transactions.py
-    python detect.py
-    python eval_detect.py
-    python explain.py            # top 3 customers by risk
-    python explain.py C020       # one customer
-    python explain.py --all      # every flagged customer, with a scorecard
-    python multi_seed.py         # detector robustness on 5 unseen datasets
-
-    # Dashboard (alert queue with 90-day replay, case file, regulation Q&A, quality metrics)
-    streamlit run app.py
-
-    # Case workflow
-    python build_cases.py        # one case per flagged customer, with linked policy pages
-    python explain.py --all      # writes each narrative into its case
-    python review.py             # list cases
-    python review.py CASE-C015   # full case: transactions, why, narrative, policy, audit log
-    python review.py CASE-C015 escalate "note" --analyst Prashasti
+```
+finllm/
+  ingestion/    landing files, data contract, idempotent loads
+  detection/    simulator, features and rules, Isolation Forest, XGBoost + MLflow
+  cases/        case building with regulation links, narratives, terminal review
+  agent/        read-only tools, investigation loop with memo checks, tracing
+  feedback/     analyst decisions to training labels, simulated reviewer
+  monitoring/   feature drift
+  pipeline/     daily steps, Dagster assets and sensors, live stream
+  rag/          PDF indexing and cited regulation Q&A
+  evals/        regulation Q&A and agent evaluations
+  api/          FastAPI service
+  storage/      SQLite schema, constraints, migrations
+app/dashboard.py   Streamlit dashboard
+tests/             54 tests, run on every push by GitHub Actions
+```
 
 ## Limitations
 
-- Tested on one regulatory document and synthetic transactions only.
-- The anomaly model is unsupervised. With labeled data, a supervised model would likely perform better.
-- Code checks catch invented facts but not faulty reasoning about real facts. Narratives still need human review.
-- Local inference on a laptop is slow: roughly a minute per question in the full evaluation.
+- One regulatory document and synthetic data only. The supervised results in particular are an upper bound.
+- The agent is a 4-billion-parameter local model: it hedges on innocent cases and sometimes attaches numbers to the wrong measure. Its memos need human review, which is the point of the design.
+- Labels exist only for flagged transactions, so the model never learns about suspicious activity no layer flagged.
+- SQLite suits one machine; a shared deployment would move to Postgres.
+- Local inference is slow: about 30 seconds per investigation and a minute per careful regulation answer.
 
 ## Next steps
 
-- Use the thinking model for regulation Q&A and the instruct model for narratives.
-- Reduce latency: rewrite queries only when needed, and send fewer chunks.
-- Link each flag to the relevant regulation (Module 3).
-- Train and compare a supervised model on a public labeled dataset (PaySim or IBM AML).
-- Build a batch pipeline that stores runs and results in SQLite, and a simple review interface.
+- Evaluate on a public labeled dataset (PaySim or IBM AML) and add more regulatory documents.
+- Score the agent's memos by hand to measure how far the LLM judge can be trusted.
+- Add investigation memos to the dashboard queue and a demo video.
 
 ## Authors
 
-Prashasti Srivastava and Kartik. Add who built which parts.
+- **Prashasti Srivastava**: data pipeline, detection models, case workflow, investigation agent, MLOps, API and dashboard.
+- **Kartik Patel** ([kartikpate](https://github.com/kartikpate)): initial idea research and the first local RAG prototype (Ollama, Qwen3, ChromaDB) this project grew from.
