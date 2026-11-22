@@ -1,6 +1,6 @@
 # FinLLM
 
-[![tests](https://github.com/Prashasti9/FinLLM/actions/workflows/ci.yml/badge.svg?branch=v2)](https://github.com/Prashasti9/FinLLM/actions/workflows/ci.yml)
+[![tests](https://github.com/Prashasti9/FinLLM/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Prashasti9/FinLLM/actions/workflows/ci.yml)
 
 An AI assistant for bank compliance analysts who review suspicious-activity alerts. It loads a bank's daily transactions, flags unusual activity with rules and machine learning, opens a case for each flagged customer, investigates the case with a local LLM agent, cites the relevant pages of the FFIEC anti-money-laundering guidance, and leaves the decision to a person. Analyst decisions feed back into the model.
 

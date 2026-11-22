@@ -21,3 +21,4 @@ data/mlflow.db
 data/agent_eval/
 data/transactions/
 docs/FinLLM_handoff_for_Claude.*
+requirements.txt
