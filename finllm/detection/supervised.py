@@ -27,6 +27,9 @@ MODEL_NAME = "finllm-txn-classifier"
 TRAIN_SEEDS = list(range(1, 9))
 VALID_SEED = 9
 MIN_PRECISION = 0.9      # alert threshold: highest recall on the validation bank with precision >= 90%
+FEEDBACK_WEIGHT = 5      # an analyst label counts 5x a simulated-bank label: it is this bank, and it is checked
+HOLDOUT_FROM = "2026-08-15"   # retraining uses labels before this date; both models are compared after it
+REFERENCE_FILE = config.BASE_DIR / "data" / "models" / "reference_features.joblib"
 
 TYPES = ["payment", "transfer", "deposit", "withdrawal"]
 CHANNELS = ["card", "online", "branch", "atm", "wire"]
@@ -138,11 +141,7 @@ def train(params=None):
     by_pattern = {p: f"{int(flagged[(test_df.pattern == p).to_numpy()].sum())}/{int((test_df.pattern == p).sum())}"
                   for p in sorted(test_df.pattern.unique()) if p != "normal"}
 
-    mlflow.set_tracking_uri(MLFLOW_URI)
-    if mlflow.get_experiment_by_name(EXPERIMENT) is None:
-        mlflow.create_experiment(EXPERIMENT, artifact_location=ARTIFACTS)
-    mlflow.set_experiment(EXPERIMENT)
-    client = mlflow.MlflowClient()
+    client = _mlflow()
     previous = champion_pr_auc(client)
     with mlflow.start_run() as run:
         mlflow.log_params({**params, "train_seeds": ",".join(map(str, TRAIN_SEEDS)), "valid_seed": VALID_SEED,
@@ -158,9 +157,11 @@ def train(params=None):
                                         registered_model_name=MODEL_NAME)
         version = info.registered_model_version
         promoted = previous is None or m["pr_auc"] > previous
+        client.set_model_version_tag(MODEL_NAME, version, "threshold", f"{threshold:.4f}")
+        client.set_model_version_tag(MODEL_NAME, version, "feedback_labels", "0")
         if promoted:
             client.set_registered_model_alias(MODEL_NAME, "champion", version)
-        client.set_model_version_tag(MODEL_NAME, version, "threshold", f"{threshold:.4f}")
+            save_reference(X_train)
 
     print(f"MLflow run {run.info.run_id[:8]}, model {MODEL_NAME} version {version}"
           f"{' promoted to champion' if promoted else f' kept as challenger (champion PR-AUC {previous:.3f})'}")
@@ -177,6 +178,116 @@ def train(params=None):
 
 
 _champion = {}
+
+
+def save_reference(X):
+    """Training feature sample that drift monitoring compares new days against."""
+    import joblib
+    REFERENCE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(X.sample(min(len(X), 20000), random_state=42).reset_index(drop=True), REFERENCE_FILE)
+
+
+def load_reference():
+    """The saved training sample; built once from the simulated banks if missing."""
+    import joblib
+    if not REFERENCE_FILE.exists():
+        save_reference(pd.concat([bank(s)[1] for s in TRAIN_SEEDS], ignore_index=True))
+    return joblib.load(REFERENCE_FILE)
+
+
+def _mlflow():
+    mlflow.set_tracking_uri(MLFLOW_URI)
+    if mlflow.get_experiment_by_name(EXPERIMENT) is None:
+        mlflow.create_experiment(EXPERIMENT, artifact_location=ARTIFACTS)
+    mlflow.set_experiment(EXPERIMENT)
+    return mlflow.MlflowClient()
+
+
+def feedback_rows(test_df, X_test, before):
+    """This bank's transactions that analysts labeled, limited to transactions before the holdout."""
+    con = db.connect()
+    labels = pd.read_sql("SELECT txn_id, label, decided_by FROM analyst_labels WHERE txn_timestamp < ?",
+                         con, params=(before,))
+    con.close()
+    keep = test_df["txn_id"].isin(labels["txn_id"]).to_numpy()
+    y = test_df.loc[keep, "txn_id"].map(labels.set_index("txn_id")["label"]).astype(int)
+    return X_test[keep].reset_index(drop=True), y.reset_index(drop=True), labels
+
+
+def holdout_metrics(model, threshold, X, y, customers):
+    prob = model.predict_proba(X)[:, 1]
+    m = scores(y, prob >= threshold, customers)
+    m["pr_auc"] = float(average_precision_score(y, prob)) if y.sum() else float("nan")
+    return m
+
+
+def is_better(challenger, champion):
+    """Promotion rule: higher PR-AUC on the holdout; on a tie (to 3 decimals), fewer false alarms,
+    then higher recall. A challenger must beat the champion, not just match it."""
+    if champion is None:
+        return True
+    key = lambda m: (round(m["pr_auc"], 3), -m["false_alarms"], round(m["recall"], 3))
+    return key(challenger) > key(champion)
+
+
+def retrain(params=None, holdout_from=HOLDOUT_FROM, trigger="manual"):
+    """Retrain with analyst labels added to the simulated banks; promote only if better on the holdout."""
+    params = {"n_estimators": 300, "max_depth": 4, "learning_rate": 0.05, "subsample": 0.9,
+              "colsample_bytree": 0.9, "min_child_weight": 1, **(params or {})}
+    parts = [bank(s) for s in TRAIN_SEEDS]
+    X_banks = pd.concat([p[1] for p in parts], ignore_index=True)
+    y_banks = pd.concat([p[2] for p in parts], ignore_index=True)
+    _, X_valid, y_valid = bank(VALID_SEED)
+    test_df, X_test, y_test = this_bank()
+    X_fb, y_fb, labels = feedback_rows(test_df, X_test, holdout_from)
+
+    X_train = pd.concat([X_banks, X_fb], ignore_index=True)
+    y_train = pd.concat([y_banks, y_fb], ignore_index=True)
+    weight = np.r_[np.ones(len(X_banks)), np.full(len(X_fb), FEEDBACK_WEIGHT)]
+    params["scale_pos_weight"] = round(float((y_train == 0).sum() / max((y_train == 1).sum(), 1)), 1)
+    model = XGBClassifier(**params, eval_metric="aucpr", random_state=42)
+    model.fit(X_train, y_train, sample_weight=weight)
+    threshold = pick_threshold(y_valid, model.predict_proba(X_valid)[:, 1])
+
+    hold = (test_df["timestamp"] >= pd.Timestamp(holdout_from)).to_numpy()
+    X_h, y_h, cust_h = X_test[hold], y_test[hold], test_df.loc[hold, "customer_id"]
+    challenger = holdout_metrics(model, threshold, X_h, y_h, cust_h)
+    champ = load_champion()
+    champion = holdout_metrics(champ[0], champ[1], X_h, y_h, cust_h) if champ else None
+    promoted = is_better(challenger, champion)
+
+    client = _mlflow()
+    with mlflow.start_run(run_name=f"retrain-{trigger}") as run:
+        mlflow.set_tags({"trigger": trigger, "kind": "retrain"})
+        mlflow.log_params({**params, "train_seeds": ",".join(map(str, TRAIN_SEEDS)), "valid_seed": VALID_SEED,
+                           "feedback_labels": len(X_fb), "feedback_positive": int(y_fb.sum()),
+                           "feedback_weight": FEEDBACK_WEIGHT, "holdout_from": holdout_from,
+                           "threshold": round(threshold, 4), "champion_before": champ[2] if champ else "none"})
+        mlflow.log_metrics({f"holdout_{k}": v for k, v in challenger.items()})
+        if champion:
+            mlflow.log_metrics({f"champion_holdout_{k}": v for k, v in champion.items()})
+        mlflow.log_metric("promoted", int(promoted))
+        info = mlflow.xgboost.log_model(model, name="model", input_example=X_test.head(3),
+                                        registered_model_name=MODEL_NAME)
+        version = info.registered_model_version
+        client.set_model_version_tag(MODEL_NAME, version, "threshold", f"{threshold:.4f}")
+        client.set_model_version_tag(MODEL_NAME, version, "feedback_labels", str(len(X_fb)))
+        if promoted:
+            client.set_registered_model_alias(MODEL_NAME, "champion", version)
+            save_reference(X_banks)
+    _champion.clear()
+
+    print(f"MLflow run {run.info.run_id[:8]} ({trigger}): version {version} "
+          f"{'PROMOTED to champion' if promoted else 'kept as challenger'}")
+    print(f"Analyst labels used: {len(X_fb)} transactions before {holdout_from} "
+          f"({int(y_fb.sum())} suspicious, {len(X_fb) - int(y_fb.sum())} false alarm), weight {FEEDBACK_WEIGHT}x")
+    print(f"Holdout: this bank from {holdout_from} ({int(hold.sum())} transactions, {int(y_h.sum())} suspicious)\n")
+    print(f"{'':<14}{'PR-AUC':>8}{'precision':>11}{'recall':>8}{'false alarms':>14}")
+    for name, m in [(champ[2] if champ else "champion", champion), (f"xgb-v{version}", challenger)]:
+        if m:
+            print(f"{name:<14}{m['pr_auc']:>8.3f}{m['precision']:>11.0%}{m['recall']:>8.0%}{m['false_alarms']:>14}")
+    return {"version": version, "promoted": promoted, "challenger": challenger, "champion": champion,
+            "feedback_labels": len(X_fb)}
 
 
 def load_champion():
@@ -229,7 +340,11 @@ def unseen_pattern_test(params=None):
 def main():
     ap = argparse.ArgumentParser(description="Train and register the supervised classifier")
     ap.add_argument("--unseen", action="store_true", help="also run the leave-one-pattern-out test")
+    ap.add_argument("--retrain", action="store_true", help="retrain with analyst labels, promote only if better")
     args = ap.parse_args()
+    if args.retrain:
+        retrain()
+        return
     train()
     if args.unseen:
         print()

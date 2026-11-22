@@ -54,10 +54,16 @@ def corrupt(batch, rng, severe=False):
     return pd.concat([bad, bad.loc[dupes]])
 
 
-def export(bad_days=0, seed=7):
-    """Split the simulated history into daily landing files and reset the loaded data."""
+def export(bad_days=0, seed=7, shift_from=None, shift=1.0):
+    """Split the simulated history into daily landing files and reset the loaded data.
+
+    shift_from, shift: multiply amounts from that date on (e.g. 2.0), to demonstrate drift monitoring.
+    """
     sim = pd.read_csv(SIM_FILE)
     sim["day"] = pd.to_datetime(sim["timestamp"]).dt.strftime("%Y-%m-%d")
+    if shift_from and shift != 1.0:
+        later = sim["day"] >= shift_from
+        sim.loc[later, "amount"] = (sim.loc[later, "amount"] * shift).round(2)
     db.save_table(sim[["txn_id", "pattern"]], "answer_key")
 
     for folder in (EXPORT_DIR, LANDING_DIR):
@@ -103,7 +109,11 @@ if __name__ == "__main__":
     ap.add_argument("--bad-days", type=int, default=3, help="days that get injected data problems")
     ap.add_argument("--hold", action="store_true",
                     help="do not deliver to the landing folder yet (for finllm stream)")
+    ap.add_argument("--shift-from", help="drift demo: date from which amounts are multiplied (YYYY-MM-DD)")
+    ap.add_argument("--shift", type=float, default=1.0, help="drift demo: amount multiplier, e.g. 2.0")
     args = ap.parse_args()
-    export(args.bad_days)
+    export(args.bad_days, shift_from=args.shift_from, shift=args.shift)
+    if args.shift_from and args.shift != 1.0:
+        print(f"Drift demo: amounts from {args.shift_from} multiplied by {args.shift}")
     if not args.hold:
         print(f"Delivered {len(deliver())} files to {LANDING_DIR}")

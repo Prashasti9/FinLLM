@@ -18,6 +18,8 @@
     finllm dagster                  open the Dagster UI for the pipeline
     finllm train [--unseen]         train the supervised model, log to MLflow, promote if better
     finllm mlflow                   open the MLflow UI (experiments and model registry)
+    finllm simulate-reviews         a simulated analyst decides open cases (5% errors), labels rebuilt
+    finllm retrain                  retrain with analyst labels; promote only if better on the holdout
     finllm run-all                  simulate, detect, build cases, explain every case (batch, no pipeline)
     finllm dashboard                open the Streamlit dashboard
 """
@@ -42,6 +44,7 @@ COMMANDS = {
     "review": "finllm.cases.review",
     "export": "finllm.ingestion.landing",
     "train": "finllm.detection.supervised",
+    "simulate-reviews": "finllm.feedback.labels",
     "ingest-days": "finllm.ingestion.load",
     "pipeline": "finllm.pipeline.steps",
     "stream": "finllm.pipeline.stream",
@@ -55,6 +58,14 @@ def run_module(module, args):
 
 
 def main(argv=None):
+    try:
+        _main(argv)
+    except KeyboardInterrupt:          # Ctrl+C on dashboard, dagster or mlflow: exit quietly
+        print("\nStopped.")
+        sys.exit(130)
+
+
+def _main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if not argv or argv[0] in {"-h", "--help", "help"}:
         print(__doc__)
@@ -76,6 +87,8 @@ def main(argv=None):
         env = {**os.environ, "DAGSTER_HOME": str(home)}
         subprocess.run([sys.executable, "-m", "dagster", "dev", "-m", "finllm.pipeline.definitions"] + list(args),
                        cwd=config.BASE_DIR, env=env)
+    elif command == "retrain":
+        run_module("finllm.detection.supervised", ["--retrain"] + list(args))
     elif command == "mlflow":
         from finllm.detection.supervised import MLFLOW_URI
         subprocess.run([sys.executable, "-m", "mlflow", "ui", "--backend-store-uri", MLFLOW_URI, "--port", "5000"]

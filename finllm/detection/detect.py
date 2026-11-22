@@ -201,6 +201,27 @@ def write_flags_for_days(df, days):
     return rows
 
 
+def write_scores_for_days(df, days):
+    """Save the supervised probability for every transaction of the given days (not only flagged ones)."""
+    if "model_prob" not in df:
+        return 0
+    part = df[df["timestamp"].dt.strftime("%Y-%m-%d").isin(days)]
+    rows = pd.DataFrame({"txn_id": part["txn_id"], "timestamp": part["timestamp"].dt.strftime("%Y-%m-%d %H:%M:%S"),
+                         "customer_id": part["customer_id"], "model_prob": part["model_prob"].round(6),
+                         "model_version": part["model_version"].str.split(" + ").str[-1]})
+    con = db.connect()
+    try:
+        con.executemany("DELETE FROM transaction_scores WHERE substr(timestamp, 1, 10) = ?", [(d,) for d in days])
+        db.insert_df(con, "transaction_scores", rows)
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+    return len(rows)
+
+
 def scored_history():
     """Every loaded transaction with its features, plus the stored flags (what the pipeline decided)."""
     df = add_features(load())
@@ -223,6 +244,7 @@ def main():
     df = score(raw, bundle, load_champion())
     days = sorted(df["timestamp"].dt.strftime("%Y-%m-%d").unique())
     flags = write_flags_for_days(df, days)
+    write_scores_for_days(df, days)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     flags.drop(columns=["model_version"]).to_csv(DATA_DIR / "flags.csv", index=False)
 

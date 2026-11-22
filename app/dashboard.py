@@ -71,6 +71,9 @@ def load():
         "audit": q("SELECT * FROM case_audit_log ORDER BY timestamp"),
         "metrics": db.load_table("daily_metrics"),
         "ingestion": db.load_table("ingestion_log"),
+        "scores": db.load_table("transaction_scores"),
+        "labels": db.load_table("analyst_labels"),
+        "monitoring": db.load_table("model_monitoring"),
     }
     con.close()
     return data
@@ -197,10 +200,20 @@ with case_tab:
             st.info(f"No draft yet. Run: finllm explain {c.customer_id}")
 
         st.markdown("#### Flagged transactions")
-        st.dataframe(rows[["txn_id", "timestamp", "type", "amount", "recipient_id", "country", "reasons_text"]]
+        shown = rows
+        if d["scores"] is not None:
+            shown = rows.merge(d["scores"][["txn_id", "model_prob"]], on="txn_id", how="left")
+        cols = ["txn_id", "timestamp", "type", "amount", "recipient_id", "country"] + \
+               (["model_prob"] if "model_prob" in shown else []) + ["reasons_text"]
+        st.dataframe(shown[cols]
                      .rename(columns={"txn_id": "Transaction", "timestamp": "Time", "type": "Type", "amount": "Amount",
-                                      "recipient_id": "Recipient", "country": "Country", "reasons_text": "Reasons"}),
-                     hide_index=True, column_config={"Amount": st.column_config.NumberColumn(format="$%.2f")})
+                                      "recipient_id": "Recipient", "country": "Country", "model_prob": "Model score",
+                                      "reasons_text": "Reasons"}),
+                     hide_index=True, column_config={
+                         "Amount": st.column_config.NumberColumn(format="$%.2f"),
+                         "Model score": st.column_config.ProgressColumn(
+                             min_value=0, max_value=1, format="%.2f",
+                             help="Supervised model's probability that the transaction is suspicious")})
 
     with right:
         st.markdown("#### What the regulation says")
@@ -369,3 +382,34 @@ with quality_tab:
                 st.dataframe(bad[["day", "received", "loaded", "quarantined"]]
                              .assign(outcome=bad.passed.map({1: "bad rows quarantined", 0: "whole batch rejected"})),
                              hide_index=True)
+
+    st.markdown("#### The model and analyst feedback")
+    champion = None
+    try:
+        from finllm.detection.supervised import load_champion
+        champion = load_champion()
+    except Exception:
+        pass
+    labels = d["labels"]
+    f1, f2, f3 = st.columns(3)
+    f1.metric("Live model", champion[2] if champion else "none registered",
+              help="The version with the @champion alias in the MLflow registry")
+    f2.metric("Analyst labels", 0 if labels is None else len(labels),
+              help="Transactions labeled by decisions: escalated = suspicious, closed = false alarm")
+    sim = 0 if labels is None else int((labels.decided_by == "sim-analyst").sum())
+    f3.metric("of which simulated", sim, help="Decided by the simulated reviewer (finllm simulate-reviews)")
+
+    mon = d["monitoring"]
+    if mon is not None and len(mon):
+        day = mon.day.max()
+        latest_drift = mon[mon.day == day].sort_values("psi", ascending=False).head(8)
+        fig = go.Figure(go.Bar(x=latest_drift.psi, y=latest_drift.feature, orientation="h",
+                               marker_color=["#9B2C2C" if v > 0.25 else "#7FA594" for v in latest_drift.psi]))
+        fig.add_vline(x=0.25, line_dash="dot", line_color="#9B2C2C",
+                      annotation_text="large shift", annotation_position="top")
+        fig.update_layout(yaxis=dict(autorange="reversed"))
+        fig.update_xaxes(title=f"Drift (PSI), last 7 days to {day} vs training data")
+        st.plotly_chart(style(fig, 300), key="drift")
+        st.caption("Each bar compares one model feature in the last 7 days with the training data. Red bars "
+                   "(above 0.25) mean the data has moved enough to consider retraining; the retrain sensor in "
+                   "Dagster starts a run when this lasts 3 days or when 10 new analyst labels arrive.")

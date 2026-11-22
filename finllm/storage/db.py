@@ -6,7 +6,7 @@ from finllm import config
 
 DB_PATH = config.BASE_DIR / "data" / "finllm.db"
 
-SCHEMA_VERSION = 2   # 1 = data tables created by pandas (no keys); 2 = every table defined here
+SCHEMA_VERSION = 3   # 1 = pandas tables (no keys); 2 = every table defined here; 3 = monitoring columns
 
 DATA_SCHEMA = """
 -- ---------- warehouse: raw data, quality and detection ----------
@@ -66,7 +66,36 @@ CREATE TABLE IF NOT EXISTS daily_metrics (    -- one row per processed day
     flags_today       INTEGER, open_cases INTEGER,
     precision_to_date REAL, recall_to_date REAL,
     amount_psi        REAL,                     -- drift of the last 7 days vs the training window
-    model_version     TEXT
+    model_version     TEXT,
+    alert_rate        REAL,                     -- flags / transactions loaded that day
+    mean_model_prob   REAL,                     -- average supervised score that day
+    max_feature_psi   REAL,                     -- largest drift across model features (last 7 days)
+    drift_feature     TEXT                      -- which feature drifted most
+);
+
+CREATE TABLE IF NOT EXISTS transaction_scores (   -- supervised model probability for every transaction
+    txn_id        TEXT PRIMARY KEY,
+    timestamp     TEXT NOT NULL,
+    customer_id   TEXT NOT NULL,
+    model_prob    REAL NOT NULL CHECK (model_prob BETWEEN 0 AND 1),
+    model_version TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_scores_day ON transaction_scores (substr(timestamp, 1, 10));
+
+CREATE TABLE IF NOT EXISTS analyst_labels (   -- training labels from analyst decisions on cases
+    txn_id        TEXT PRIMARY KEY,
+    label         INTEGER NOT NULL CHECK (label IN (0, 1)),   -- 1 escalated, 0 closed as false alarm
+    case_id       TEXT NOT NULL,
+    decided_by    TEXT NOT NULL,
+    decided_at    TEXT NOT NULL,
+    txn_timestamp TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS model_monitoring ( -- drift of each model feature, last 7 days vs training data
+    day     TEXT NOT NULL,
+    feature TEXT NOT NULL,
+    psi     REAL NOT NULL,
+    PRIMARY KEY (day, feature)
 );
 """
 
@@ -118,10 +147,27 @@ CREATE INDEX IF NOT EXISTS idx_reports_case ON case_reports (case_id, created_at
 CREATE INDEX IF NOT EXISTS idx_audit_case ON case_audit_log (case_id, timestamp);
 """
 DATA_TABLES = ["transactions", "answer_key", "quarantine", "ingestion_log", "flags", "daily_metrics"]
+V3_COLUMNS = {"daily_metrics": [("alert_rate", "REAL"), ("mean_model_prob", "REAL"),
+                                ("max_feature_psi", "REAL"), ("drift_feature", "TEXT")]}
 
 
 def now():
     return datetime.now().isoformat(timespec="milliseconds")   # fine enough to order a report after its case update
+
+
+def _migrate_v3(con):
+    """Version 2 to 3: add the monitoring columns to daily_metrics (new tables are created by SCHEMA)."""
+    added = []
+    for table, columns in V3_COLUMNS.items():
+        if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+            continue
+        have = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+        for name, kind in columns:
+            if name not in have:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+                added.append(f"{table}.{name}")
+    con.execute("PRAGMA user_version = 3")
+    return added
 
 
 def _migrate(con):
@@ -152,7 +198,7 @@ def _migrate(con):
             after = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             con.execute(f"DROP TABLE {table}_v1")
             report[table] = (before, after)
-        con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        con.execute("PRAGMA user_version = 2")
         con.execute("COMMIT")
     except Exception:
         con.execute("ROLLBACK")
@@ -164,13 +210,19 @@ def connect():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(DB_PATH)
     con.row_factory = sqlite3.Row
-    if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+    version = con.execute("PRAGMA user_version").fetchone()[0]
+    if version < 2:                                 # migrations run in order, each once
         con.isolation_level = None                  # manual transaction for the migration
         report = _migrate(con)
         con.isolation_level = ""
         for table, (before, after) in report.items():
             note = f", {before - after} duplicate rows dropped" if before != after else ""
             print(f"Schema upgrade: {table} rebuilt with its defined schema ({after} rows kept{note})")
+    if version < 3:
+        added = _migrate_v3(con)
+        con.commit()
+        if added:
+            print(f"Schema upgrade to version 3: added {', '.join(added)}")
     con.executescript(SCHEMA)
     return con
 

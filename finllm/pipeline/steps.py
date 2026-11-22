@@ -44,6 +44,7 @@ def score(day, train_days=detect.TRAIN_DAYS):
     df = detect.score(raw, bundle, load_champion())
     write_days = [d for d in days if d <= day] if trained_now else [day]
     rows = detect.write_flags_for_days(df, write_days)
+    detect.write_scores_for_days(df, write_days)
     on_day = rows[rows["timestamp"].str[:10] == day]
     return {"day": day, "flagged": len(on_day), "customers": sorted(rows["customer_id"].unique()),
             "model_version": bundle["version"] if bundle else "rules-only", "trained_now": trained_now,
@@ -135,12 +136,33 @@ def metrics(day):
         if bundle is not None and len(recent):     # last 7 days vs the training window
             row["amount_psi"] = round(psi(bundle["train_amounts"], recent["amount"].to_numpy()), 3)
             row["model_version"] = bundle["version"]
+    if tx is not None and row.get("loaded"):
+        row["alert_rate"] = round(row.get("flags_today", 0) / row["loaded"], 4)
+        mean_prob = con.execute("SELECT AVG(model_prob) FROM transaction_scores WHERE substr(timestamp, 1, 10) = ?",
+                                (day,)).fetchone()[0]
+        if mean_prob is not None:
+            row["mean_model_prob"] = round(mean_prob, 4)
+        from finllm.detection.supervised import load_reference
+        from finllm.monitoring.drift import feature_drift
+        drift = feature_drift(day, _reference(load_reference))
+        if drift:
+            top = max(drift, key=drift.get)
+            row["max_feature_psi"], row["drift_feature"] = drift[top], top
     row["open_cases"] = con.execute(
         "SELECT COUNT(*) FROM review_cases WHERE status IN ('open', 'needs_info')").fetchone()[0]
     db.insert_df(con, "daily_metrics", pd.DataFrame([row]), replace=True)   # one row per day, re-runs replace it
     con.commit()
     con.close()
     return row
+
+
+_ref = {}
+
+
+def _reference(loader):
+    if "value" not in _ref:
+        _ref["value"] = loader()
+    return _ref["value"]
 
 
 def run_day(day, use_ai=USE_AI):
