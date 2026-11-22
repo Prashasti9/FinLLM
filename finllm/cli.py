@@ -20,6 +20,8 @@
     finllm mlflow                   open the MLflow UI (experiments and model registry)
     finllm simulate-reviews         a simulated analyst decides open cases (5% errors), labels rebuilt
     finllm retrain                  retrain with analyst labels; promote only if better on the holdout
+    finllm investigate CASE-ID      AI agent investigates a case with read-only tools and writes a memo
+    finllm eval-agent [--quick]     evaluate the agent: faithfulness, tool use, agreement, LLM judge
     finllm run-all                  simulate, detect, build cases, explain every case (batch, no pipeline)
     finllm dashboard                open the Streamlit dashboard
 """
@@ -45,6 +47,8 @@ COMMANDS = {
     "export": "finllm.ingestion.landing",
     "train": "finllm.detection.supervised",
     "simulate-reviews": "finllm.feedback.labels",
+    "investigate": "finllm.agent.investigate",
+    "eval-agent": "finllm.evals.agent_eval",
     "ingest-days": "finllm.ingestion.load",
     "pipeline": "finllm.pipeline.steps",
     "stream": "finllm.pipeline.stream",

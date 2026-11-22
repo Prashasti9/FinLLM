@@ -150,6 +150,38 @@ CREATE TABLE IF NOT EXISTS case_audit_log (
     detail    TEXT,
     timestamp TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS agent_runs (       -- one row per AI investigation of a case
+    run_id     TEXT PRIMARY KEY,
+    case_id    TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    model      TEXT NOT NULL,
+    n_steps    INTEGER NOT NULL,
+    tools_used TEXT NOT NULL,                  -- JSON list of tool calls in order
+    memo       TEXT NOT NULL,
+    suggestion TEXT,                           -- escalate, close or needs_info (a suggestion, not a decision)
+    checks     TEXT NOT NULL,                  -- 'passed' or the warnings
+    seconds    REAL NOT NULL,
+    trace_id   TEXT                            -- links to llm_traces and the MLflow trace
+);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_case ON agent_runs (case_id, started_at);
+
+CREATE TABLE IF NOT EXISTS llm_traces (       -- every LLM call and tool call, as spans of a trace
+    span_id       TEXT PRIMARY KEY,
+    trace_id      TEXT NOT NULL,
+    parent_id     TEXT,
+    name          TEXT NOT NULL,
+    kind          TEXT NOT NULL,               -- AGENT, LLM, TOOL, RETRIEVER, CHAIN
+    model         TEXT,
+    inputs        TEXT,                        -- JSON, long text truncated
+    outputs       TEXT,
+    status        TEXT NOT NULL,               -- ok or error
+    started_at    TEXT NOT NULL,
+    ms            REAL NOT NULL,
+    prompt_tokens INTEGER,
+    output_tokens INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_llm_traces_trace ON llm_traces (trace_id);
+
 CREATE INDEX IF NOT EXISTS idx_evidence_case ON case_policy_evidence (case_id);
 CREATE INDEX IF NOT EXISTS idx_reports_case ON case_reports (case_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_case ON case_audit_log (case_id, timestamp);

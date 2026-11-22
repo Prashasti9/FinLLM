@@ -18,3 +18,4 @@ finllm.egg-info/
 mlruns/
 data/mlflow.db
 .p4.tgz
+data/agent_eval/

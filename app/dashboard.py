@@ -2,6 +2,7 @@
 
 Run:  finllm dashboard
 """
+import json
 import time
 
 import pandas as pd
@@ -53,6 +54,23 @@ def money_axis(fig, title="Amount (USD, log scale)"):
     ticks = [10, 100, 1000, 10000, 100000]
     fig.update_yaxes(type="log", title=title, tickvals=ticks, ticktext=["$10", "$100", "$1k", "$10k", "$100k"])
     return fig
+
+
+def memo_markdown(memo):
+    """Section headings on their own lines, bullets as a list, the suggestion in bold."""
+    out = []
+    for line in memo.splitlines():
+        text = line.strip()
+        if not text:
+            continue
+        head = text.rstrip(":").upper()
+        if text.endswith(":") and head in {"FINDINGS", "REGULATION", "OPEN QUESTIONS", "OPEN QUESTIONS FOR THE ANALYST"}:
+            out.append(f"\n**{head.capitalize()}**\n")
+        elif text.upper().startswith("SUGGESTED NEXT STEP"):
+            out.append(f"\n**Suggested next step:** {text.split(':', 1)[-1].strip()}")
+        else:
+            out.append(text if text.startswith("-") else f"- {text}")
+    return "\n".join(out)
 
 
 # ---------- Data ----------
@@ -214,6 +232,35 @@ with case_tab:
                          "Model score": st.column_config.ProgressColumn(
                              min_value=0, max_value=1, format="%.2f",
                              help="Supervised model's probability that the transaction is suspicious")})
+
+        st.markdown("#### AI investigation")
+        st.caption("The local model investigates with read-only tools (history, peers, regulation, past cases) "
+                   "and writes a memo. Every fact must come from a tool result; the suggestion is advice only.")
+        if st.button("Investigate this case", key=f"inv_{case_id}"):
+            from finllm.agent.investigate import investigate
+            with st.status("Investigating... about a minute on a laptop", expanded=True) as status:
+                try:
+                    r = investigate(case_id)
+                    status.update(label=f"Done: {r['n_steps']} tool calls in {r['seconds']}s", state="complete")
+                except Exception as err:
+                    status.update(label=f"Investigation failed: {type(err).__name__}: {err}", state="error")
+            st.cache_data.clear()
+        con_inv = db.connect()
+        runs = pd.read_sql("SELECT * FROM agent_runs WHERE case_id = ? ORDER BY started_at DESC LIMIT 1",
+                           con_inv, params=(case_id,))
+        con_inv.close()
+        if len(runs):
+            run = runs.iloc[0]
+            steps = json.loads(run.tools_used)
+            st.markdown(f"**Steps taken** ({len(steps)} tool calls, {run.seconds:.0f}s, {run.model})")
+            st.markdown("".join(f'<div class="audit"><b>{s["id"]}</b> &nbsp; {s["tool"]} &nbsp; '
+                                f'<span style="color:#5A6B62">{", ".join(f"{k}={v}" for k, v in s["arguments"].items())}'
+                                f'</span></div>' for s in steps), unsafe_allow_html=True)
+            with st.container(border=True):
+                st.markdown(memo_markdown(run.memo))
+            ok = run.checks == "passed"
+            st.caption(f"Suggestion: {run.suggestion or 'none given'} (advice, not a decision). Checks: "
+                       f"{'passed' if ok else run.checks}. Trace {run.trace_id}: see MLflow, GenAI mode, Traces.")
 
     with right:
         st.markdown("#### What the regulation says")
