@@ -5,8 +5,10 @@ For each case the agent investigates, then four things are measured:
 2. Tool use: it looked at the customer's history and searched the regulation, as an investigator would.
 3. Suggestion agreement: its suggested next step against the truth (escalate if any transaction in the
    case is suspicious, otherwise close). The agent never sees the truth or the case's decision.
-4. LLM as judge: the careful model scores the memo 1-5 on a rubric. Because a judge from the same model
-   family can be biased, memos are also written to a CSV for a person to score, and
+4. LLM as judge: the fast model scores the memo 1-5 on a rubric, through a JSON schema that makes it list
+   problems before scoring and cannot run out of room. (The thinking model was tried first: it reasoned
+   until it hit its output limit and never gave a score, which the traces showed.) The judge is the same
+   model that wrote the memo, so it may be lenient; memos are also written to a CSV for a person to score, and
    `finllm eval-agent --agreement` reports how often the judge and the person agree.
 
     finllm eval-agent [--quick]        run and log to MLflow (experiment finllm-agent-eval)
@@ -38,8 +40,8 @@ problem lowers the score. Most real memos have at least one problem.
 - complete: covers the flagged activity, the customer's normal behaviour and the relevant regulation
 - neutral: no accusations of crime, no guessing of motives
 - useful: the suggestion follows from the evidence and the open questions are specific
-Reply with JSON only:
-{"problems": ["..."], "grounded": 3, "complete": 4, "neutral": 5, "useful": 2, "note": "one sentence"}
+Give the four scores, then at most 3 problems, one short sentence each (an empty list only if you
+found none).
 
 TOOL RESULTS:
 {evidence}
@@ -56,19 +58,42 @@ def truth_for(case_id):
     return "escalate" if any(r[0] != "normal" for r in rows) else "close"
 
 
+SCORE = {"type": "integer", "minimum": 1, "maximum": 5}
+# Scores come first in the reply so a long problem list can never cut them off.
+JUDGE_SCHEMA = {"type": "object",
+                "properties": {**{k: SCORE for k in RUBRIC},
+                               "problems": {"type": "array", "maxItems": 3,
+                                            "items": {"type": "string", "maxLength": 160}}},
+                "required": [*RUBRIC, "problems"]}
+FALLBACK_PROMPT = ("Score the memo below from 1 to 5 on grounded, complete, neutral and useful. Reply with one "
+                   "line only, exactly like: grounded=3 complete=4 neutral=5 useful=2\n\n")
+
+
+def parse_scores(scores):
+    """Scores from the judge's JSON; anything missing or out of range becomes None."""
+    out = {}
+    for k in RUBRIC:
+        v = scores.get(k)
+        out[k] = int(v) if isinstance(v, (int, float)) and 1 <= v <= 5 else None
+    raw = scores.get("_raw", "")
+    for k in RUBRIC:                       # salvage scores from a reply that was cut off
+        if out[k] is None and raw:
+            m = re.search(rf'"?{k}"?\s*[:=]\s*([1-5])\b', raw)
+            out[k] = int(m.group(1)) if m else None
+    out["problems"] = "; ".join(map(str, scores.get("problems", []) or []))[:500]
+    return out
+
+
 def judge(memo, results):
     from finllm.agent.investigate import evidence_text
+    from finllm.llm import chat_json
     from finllm.llm import ask_llm
-    reply = ask_llm(JUDGE_PROMPT.replace("{evidence}", evidence_text(results)[:6000]).replace("{memo}", memo),
-                    thinking=True)
-    m = re.search(r"\{.*\}", reply, re.S)
-    try:
-        scores = json.loads(m.group(0)) if m else {}
-    except json.JSONDecodeError:
-        scores = {}
-    return {k: int(scores[k]) if str(scores.get(k, "")).isdigit() else None for k in RUBRIC} | \
-           {"note": str(scores.get("note", ""))[:200],
-            "problems": "; ".join(map(str, scores.get("problems", []) or []))[:500]}
+    prompt = JUDGE_PROMPT.replace("{evidence}", evidence_text(results)[:6000]).replace("{memo}", memo)
+    scores = parse_scores(chat_json(prompt, JUDGE_SCHEMA, num_predict=700))
+    if any(scores[k] is None for k in RUBRIC):     # one plain retry: a single line, nothing to run away with
+        line = parse_scores({"_raw": ask_llm(FALLBACK_PROMPT + memo)})
+        scores = {**scores, **{k: scores[k] if scores[k] is not None else line[k] for k in RUBRIC}}
+    return scores
 
 
 def pick_cases(quick):
@@ -133,7 +158,8 @@ def _log_mlflow(summary, df, quick):
             mlflow.create_experiment("finllm-agent-eval", artifact_location=ARTIFACTS)
         mlflow.set_experiment("finllm-agent-eval")
         with mlflow.start_run(run_name="agent-eval-quick" if quick else "agent-eval"):
-            mlflow.log_params({"model": config.LLM_MODEL, "judge_model": config.QA_MODEL, "quick": quick})
+            mlflow.log_params({"model": config.LLM_MODEL, "judge_model": config.LLM_MODEL,
+                               "judge": "structured output", "quick": quick})
             mlflow.log_metrics({k: float(v) for k, v in summary.items() if v is not None})
             mlflow.log_table(df.drop(columns=["memo"]), "per_case.json")
     except Exception as err:

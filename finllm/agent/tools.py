@@ -85,7 +85,7 @@ def compare_to_peers(customer_id):
     if customer_id not in per.index:
         return {"error": f"no transactions for {customer_id}"}
     me = per.loc[customer_id]
-    share_below = lambda col: f"{(per[col] < me[col]).mean():.0%} of customers are lower"
+    share_below = lambda col: f"higher than {(per[col] < me[col]).mean():.0%} of customers"
     return {"customer_id": customer_id, "customers_compared": len(per),
             "number_of_transactions": {"this_customer": int(me["count"]), "rank": share_below("count")},
             "median_transaction_amount": {"this_customer": _money(me["median"]), "rank": share_below("median")},

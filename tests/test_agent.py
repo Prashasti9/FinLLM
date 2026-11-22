@@ -129,3 +129,22 @@ def test_similar_cases_ignore_weak_reasons(bank):
     weak = tools.similar_past_cases("CASE-C020")
     assert weak["similar_cases"] == 0 and weak["strong_reasons"] == []     # not matched on MODEL_HIGH_RISK
     assert tools.similar_past_cases("CASE-C015")["similar_cases"] == 0
+
+
+def test_judge_uses_a_schema_and_handles_bad_replies(monkeypatch):
+    from finllm.evals import agent_eval
+    seen = {}
+
+    def fake_chat_json(prompt, schema, model=None, num_predict=800):
+        seen["schema"] = schema
+        return {"grounded": 3, "complete": 4, "neutral": 5, "useful": 9,
+                "problems": ["percentile attached to the wrong field"]}
+    monkeypatch.setattr(llm, "chat_json", fake_chat_json)
+    monkeypatch.setattr(llm, "ask_llm", lambda prompt, **k: "grounded=1 complete=1 neutral=1 useful=4")
+    s = agent_eval.judge(GOOD_MEMO, {"T1": {"x": 1}})
+    assert seen["schema"]["required"][:4] == agent_eval.RUBRIC      # scores first: never cut off
+    assert s["grounded"] == 3 and s["useful"] == 4                 # bad score rejected, filled by the retry
+    assert "wrong field" in s["problems"]
+    cut = agent_eval.parse_scores({"_raw": '{"grounded": 2, "complete": 3, "neutral": 5, "useful": 2, "problems": ["the me'})
+    assert [cut[k] for k in agent_eval.RUBRIC] == [2, 3, 5, 2]       # salvaged from a reply that was cut off
+    assert agent_eval.parse_scores({})["grounded"] is None          # empty reply: no crash, no fake score
