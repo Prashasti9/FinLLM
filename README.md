@@ -115,15 +115,12 @@ All results come from one 17-page regulatory document and synthetic bank data: 5
 
 ## What I learned
 
-*Draft: to be rewritten in my own words.*
-
-- **Evaluations catch what spot checks miss.** Query rewriting looked like an improvement but lowered the retrieval score until new search methods were only allowed to add evidence, never replace it.
-- **Honest splits change the story.** Fitting the anomaly model on all 90 days gave 88% recall; training on the first 30 days only gave 75%. The higher number had quietly used the future.
-- **Human feedback is only as good as its labels.** Case-level labels made the model worse. Per-transaction labels and a promotion check on the history the holdout cannot see made it better.
-- **Tracing finds silent failures.** The LLM judge returned no scores. The traces showed every call stopping at exactly 4,096 output tokens with empty content: the thinking model reasoned until it ran out of room.
-- **Let code do what code is good at.** Python computes every fact; the LLM only writes. Giving the agent precomputed spans and totals stopped it from working out numbers on its own.
-- **Check which model and settings you are actually running.** The default `qwen3:4b` tag was thinking-only, and Ollama's default 4,096-token context silently cut prompts. Both looked like prompt problems.
-- **The database should enforce the rules too.** Tables created by pandas had no keys; the code prevented duplicates, but nothing else did.
+- **A good number can be a wrong number.** My first anomaly model scored 88% recall, but it had been trained on all 90 days, including the days I tested it on. Training only on the first 30 days dropped it to 75%. That is the number I report.
+- **Feedback can make a model worse.** When an analyst escalated a case, I first labelled every transaction in it as suspicious. Precision fell from 89% to 86%. Labelling transaction by transaction, and checking a new model on past reviewed days before promoting it, took it to 91%.
+- **I could not have debugged the LLM without tracing.** The judge kept returning empty scores. The traces showed the thinking model spending all 4,096 output tokens on reasoning and never writing an answer.
+- **The LLM should write, not calculate.** When the agent worked numbers out itself, it got some wrong. Now Python computes every number, the model only explains them, and a check rejects any number that is not in the data.
+- **Check the defaults.** Ollama's default context window was cutting my prompts, and the default `qwen3:4b` tag was a thinking model. Both looked like prompt problems at first.
+- **Let the database enforce the rules.** Tables created by pandas had no keys, so only my code stopped duplicates. Adding keys and constraints to the schema means the database catches mistakes too.
 
 ## Quick start
 
